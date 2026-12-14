@@ -56,7 +56,7 @@ pilot frappe --site mcp.bom.frappe.cloud set-config mcp_gateway_app_origins '{"c
 pilot frappe --site mcp.bom.frappe.cloud set-config mcp_gateway_openai_challenges '{"crm": "<token from the OpenAI portal>"}' --parse
 ```
 
-On its own host an app also serves at the root, so the plugin's MCP URL is `https://crm.mcp.bom.frappe.cloud/mcp`, with its metadata at `/oauth-protected-resource`. `/crm/mcp` keeps working there. Connections made at the old address must connect again. Frappe answers every `GET /.well-known/...` itself, so the app answers the challenge from a `before_request` hook.
+On its own host an app also serves at the root, so the plugin's MCP URL is `https://crm.mcp.bom.frappe.cloud/mcp`, with its metadata at `/oauth-protected-resource`. `/crm/mcp` keeps working there. Connections made at the old address must connect again. Frappe answers every `GET /.well-known/...` itself, so the app answers the challenge and the standard metadata paths (`/.well-known/oauth-protected-resource`, also with `/mcp`) from a `before_request` hook, for clients that skip the 401's pointer.
 
 ## Sign in
 

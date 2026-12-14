@@ -44,12 +44,21 @@ def test_renderer_leaves_other_requests_to_frappe(bridge, path):
 	assert not bridge.GatewayPage("crm").can_render()
 
 
-def test_openai_challenge_is_answered_before_frappe_handles_well_known(bridge, monkeypatch):
-	bridge.frappe.request = SimpleNamespace(method="GET", path="/.well-known/openai-apps-challenge")
+@pytest.mark.parametrize(
+	"path",
+	[
+		"/.well-known/openai-apps-challenge",
+		"/.well-known/oauth-protected-resource",
+		"/.well-known/oauth-protected-resource/mcp",
+		"/.well-known/oauth-protected-resource/crm/mcp",
+	],
+)
+def test_gateway_well_known_is_answered_before_frappe_handles_it(bridge, monkeypatch, path):
+	bridge.frappe.request = SimpleNamespace(method="GET", path=path)
 	monkeypatch.setattr(bridge, "forward", lambda forwarded: f"gateway:{forwarded}")
 	with pytest.raises(Answered) as answered:
-		bridge.serve_openai_challenge()
-	assert answered.value.response == "gateway:/.well-known/openai-apps-challenge"
+		bridge.serve_well_known()
+	assert answered.value.response == f"gateway:{path}"
 
 
 @pytest.mark.parametrize(
@@ -57,12 +66,14 @@ def test_openai_challenge_is_answered_before_frappe_handles_well_known(bridge, m
 	[
 		("GET", "/.well-known/oauth-authorization-server"),
 		("GET", "/crm"),
+		("GET", "/.well-known/oauth-protected-resources"),
 		("POST", "/.well-known/openai-apps-challenge"),
+		("POST", "/.well-known/oauth-protected-resource"),
 	],
 )
-def test_other_requests_pass_the_challenge_hook(bridge, method, path):
+def test_other_requests_pass_the_well_known_hook(bridge, method, path):
 	bridge.frappe.request = SimpleNamespace(method=method, path=path)
-	assert bridge.serve_openai_challenge() is None
+	assert bridge.serve_well_known() is None
 
 
 KEY = "k1:" + "a" * 43

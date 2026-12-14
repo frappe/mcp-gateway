@@ -122,5 +122,21 @@ def test_an_app_on_its_own_host_is_its_own_resource_at_the_root():
 		assert crm.post(path, json=ping, headers={"Authorization": f"Bearer {token}"}).status_code == 200
 
 
+@pytest.mark.parametrize(
+	"path", ["/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"]
+)
+def test_an_app_host_answers_the_standard_metadata_paths(path):
+	crm = TestClient(per_app_hosts(), base_url="https://crm.mcp.example.com")
+	metadata = crm.get(path).json()
+	assert metadata["resource"] == "https://crm.mcp.example.com/mcp"
+	assert metadata["authorization_servers"] == [ISSUER]
+
+
+def test_the_standard_metadata_paths_need_an_app_host():
+	issuer = TestClient(per_app_hosts(), base_url=ISSUER)
+	assert issuer.get("/.well-known/oauth-protected-resource").status_code == 404
+	assert issuer.get("/.well-known/oauth-protected-resource/mcp").status_code == 404
+
+
 def test_the_root_mcp_path_needs_an_app_host():
 	assert TestClient(per_app_hosts(), base_url=ISSUER).post("/mcp", json={}).status_code == 404

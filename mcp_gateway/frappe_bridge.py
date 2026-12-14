@@ -11,6 +11,7 @@ from mcp_gateway.routing import OAUTH_OVERRIDES, is_app_path, is_gateway_path, s
 
 SERVICE_USER = "mcp-gateway@service.example"
 OPENAI_CHALLENGE_PATH = "/.well-known/openai-apps-challenge"
+RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource"
 _apps: dict[str, tuple[str, ASGIMiddleware]] = {}
 
 
@@ -60,11 +61,19 @@ class GatewayPage:
 		return forward(f"/{self.path}")
 
 
-def serve_openai_challenge():
-	"""Frappe answers every GET under `/.well-known/` itself, before page renderers. OpenAI's token
-	differs per app host, so the gateway answers this one path from `before_request`."""
-	if frappe.request.method == "GET" and frappe.request.path == OPENAI_CHALLENGE_PATH:
-		raise HTTPException(response=forward(OPENAI_CHALLENGE_PATH))
+def serve_well_known():
+	"""Frappe answers every GET under `/.well-known/` itself, before page renderers, so the gateway
+	answers its own there from `before_request`: OpenAI's token, and the resource metadata clients
+	look for when they skip the 401's pointer."""
+	path = frappe.request.path
+	if frappe.request.method == "GET" and is_gateway_well_known(path):
+		raise HTTPException(response=forward(path))
+
+
+def is_gateway_well_known(path: str) -> bool:
+	return path in (OPENAI_CHALLENGE_PATH, RESOURCE_METADATA_PATH) or path.startswith(
+		f"{RESOURCE_METADATA_PATH}/"
+	)
 
 
 def allow_gateway_tokens():

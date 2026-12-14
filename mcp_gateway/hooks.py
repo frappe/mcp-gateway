@@ -12,7 +12,7 @@ page_renderer = ["mcp_gateway.frappe_bridge.GatewayPage"]
 
 auth_hooks = ["mcp_gateway.frappe_bridge.allow_gateway_tokens"]
 
-before_request = ["mcp_gateway.frappe_bridge.serve_openai_challenge"]
+before_request = ["mcp_gateway.frappe_bridge.serve_well_known"]
 
 # The site's OAuth discovery document names these endpoints; the gateway answers them.
 override_whitelisted_methods = {
