@@ -51,6 +51,7 @@ def test_renderer_leaves_other_requests_to_frappe(bridge, path):
 		"/.well-known/oauth-protected-resource",
 		"/.well-known/oauth-protected-resource/mcp",
 		"/.well-known/oauth-protected-resource/crm/mcp",
+		"/.well-known/oauth-authorization-server",
 	],
 )
 def test_gateway_well_known_is_answered_before_frappe_handles_it(bridge, monkeypatch, path):
@@ -64,7 +65,7 @@ def test_gateway_well_known_is_answered_before_frappe_handles_it(bridge, monkeyp
 @pytest.mark.parametrize(
 	("method", "path"),
 	[
-		("GET", "/.well-known/oauth-authorization-server"),
+		("GET", "/.well-known/openid-configuration"),
 		("GET", "/crm"),
 		("GET", "/.well-known/oauth-protected-resources"),
 		("POST", "/.well-known/openai-apps-challenge"),
