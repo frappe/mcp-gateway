@@ -17,8 +17,8 @@ def resource_url(settings: Settings, app: App) -> str:
 
 
 def resource_metadata_url(settings: Settings, app: App) -> str:
-	"""Outside `/.well-known`, which a Frappe site answers itself. Clients follow the 401's pointer."""
-	return f"{app_origin(settings, app)}{app_prefix(settings, app)}/oauth-protected-resource"
+	"""The standard RFC 9728 path. Some clients only fetch `/.well-known/` URLs through their own server."""
+	return f"{app_origin(settings, app)}/.well-known/oauth-protected-resource{app_prefix(settings, app)}/mcp"
 
 
 def protected_resource_metadata(settings: Settings, app: App) -> dict:
