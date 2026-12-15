@@ -6,7 +6,7 @@ from mcp_gateway.config import Settings
 
 ISSUER = "https://gateway.example.com"
 RESOURCE = f"{ISSUER}/crm/mcp"
-METADATA = f"{ISSUER}/crm/oauth-protected-resource"
+METADATA = f"{ISSUER}/.well-known/oauth-protected-resource/crm/mcp"
 
 
 @pytest.fixture
@@ -115,7 +115,10 @@ def test_an_app_on_its_own_host_is_its_own_resource_at_the_root():
 		crm.post("/mcp", json={}, headers={"Authorization": f"Bearer {access_token(app)}"}).status_code == 401
 	)
 	challenge = crm.post("/mcp", json={}).headers["www-authenticate"]
-	assert 'resource_metadata="https://crm.mcp.example.com/oauth-protected-resource"' in challenge
+	assert (
+		'resource_metadata="https://crm.mcp.example.com/.well-known/oauth-protected-resource/mcp"'
+		in challenge
+	)
 	token = access_token(app, audience="https://crm.mcp.example.com/mcp")
 	ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
 	for path in ("/mcp", "/crm/mcp"):
