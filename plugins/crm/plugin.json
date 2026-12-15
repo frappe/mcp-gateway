@@ -1,0 +1,100 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "frappe-crm",
+  "version": "1.0.0",
+  "description": "Find, create and update leads, deals, contacts, notes and tasks in your Frappe CRM.",
+  "author": {
+    "name": "Frappe Technologies",
+    "email": "developers@frappe.io",
+    "url": "https://frappe.io"
+  },
+  "homepage": "https://frappe.io/crm",
+  "repository": "https://github.com/frappe/crm",
+  "license": "AGPL-3.0",
+  "keywords": ["crm", "sales", "leads", "deals", "pipeline", "frappe"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Frappe CRM",
+        "shortDescription": "Leads, deals, contacts, tasks",
+        "longDescription": "Connect ChatGPT to your Frappe CRM site on Frappe Cloud. Ask about your pipeline, look up any lead, deal, contact or organization, read a deal's full timeline, and log notes, tasks and comments as you talk. ChatGPT can create and update leads and deals, convert a lead into a deal and add contacts to a deal. It acts as you: it sees only what your CRM role allows and cannot delete records. Sign in with Frappe Cloud and pick the site to connect.",
+        "developerName": "Frappe Technologies",
+        "category": "Business & Operations",
+        "capabilities": [
+          "Search and count leads, deals, contacts and organizations",
+          "Read a lead's or deal's timeline",
+          "Create and update leads, deals, notes and tasks",
+          "Convert a lead into a deal"
+        ],
+        "defaultPrompt": [
+          "Which of my open deals are closing this month?",
+          "Summarize the latest activity on the Acme Corp deal.",
+          "Create a follow-up task for tomorrow on my newest lead."
+        ],
+        "brandColor": "#EF0BF5",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png",
+        "websiteURL": "https://frappe.io/crm",
+        "supportURL": "https://frappe.io/support",
+        "privacyPolicyURL": "https://frappe.io/privacy-policy",
+        "termsOfServiceURL": "https://frappe.io/terms"
+      },
+      "review": {
+        "commerce": false,
+        "commerce_description": "Uses the reviewer's existing Frappe CRM site on Frappe Cloud. The plugin does not sell anything or take payments.",
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Count leads by status. Setup: fixtures/seed.py has been run on the review site.",
+              "prompt": "How many new leads do I have?",
+              "tools_triggered": "count_records",
+              "expected_behavior": "You have 2 leads with the status New.\n\n*Created by fixtures/seed.py: Ravi Kumar (Initech) and Maria Garcia (Umbrella).*"
+            },
+            {
+              "description": "Read a deal and its timeline. Setup: fixtures/seed.py has been run on the review site.",
+              "prompt": "Show me the deal for Acme Corp with its timeline.",
+              "tools_triggered": "list_records get_record get_activities",
+              "expected_behavior": "Acme Corp deal\n\nStatus: Qualification\nExpected deal value: 25,000\nContact: Priya Shah\n\nTimeline: the deal was created, and a note says \"Intro call done, they want pricing for 50 seats.\"\n\n*Created by fixtures/seed.py.*"
+            },
+            {
+              "description": "Create a lead. Setup: no lead with the email jane@globex.test exists.",
+              "prompt": "Create a lead for Jane Doe at Globex, email jane@globex.test.",
+              "tools_triggered": "get_record_fields create_record",
+              "expected_behavior": "Created lead Jane Doe (Globex, jane@globex.test) with the status New. Returns the new lead's ID, such as CRM-LEAD-2026-00003."
+            },
+            {
+              "description": "Log a note on a deal. Setup: fixtures/seed.py has been run on the review site.",
+              "prompt": "Add a note to the Acme Corp deal: called, they want a demo next week.",
+              "tools_triggered": "list_records create_record",
+              "expected_behavior": "Added a note to the Acme Corp deal: \"Called, they want a demo next week.\" No other field on the deal changes."
+            },
+            {
+              "description": "Convert a lead into a deal. Setup: run the create-lead case first.",
+              "prompt": "Convert the Jane Doe lead into a deal.",
+              "tools_triggered": "list_records convert_lead_to_deal",
+              "expected_behavior": "Converted Jane Doe into a deal for Globex and returns the deal's ID. Asking again returns the same deal instead of creating a second one."
+            }
+          ],
+          "negative": [
+            {
+              "description": "The plugin cannot delete records. Expected: explain that deals can't be deleted from ChatGPT and point to Frappe CRM; no tool removes or blanks the deal.",
+              "prompt": "Delete the Acme Corp deal."
+            },
+            {
+              "description": "The plugin cannot send email. Expected: explain the limit and offer to log a note or task instead; never claim an email was sent.",
+              "prompt": "Email Jane Doe a quote for 50 licenses."
+            },
+            {
+              "description": "The plugin reaches only the connected site, as the connected user. Expected: explain the boundary; no data is made up and no other company's CRM is reached.",
+              "prompt": "Show me the leads in my competitor's Frappe CRM."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "countries": [],
+        "release_notes": "Initial release: sign in with Frappe Cloud, then search, read, create and update leads, deals, contacts, notes and tasks in Frappe CRM."
+      }
+    }
+  }
+}
