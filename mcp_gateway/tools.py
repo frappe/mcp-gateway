@@ -1,8 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from mcp_gateway import write_policy
-
 LIST_LIMIT = 100
 
 
@@ -24,7 +22,6 @@ class Tool:
 	profile: bool = False
 	# Reaches people or places outside the site, such as emailing a customer or publishing a page.
 	open_world: bool = False
-	write_fields: dict | None = None
 
 	def input_schema(self) -> dict:
 		return {
@@ -105,7 +102,8 @@ FILTERS = {
 }
 DATA = {
 	"type": "object",
-	"description": "Use get_record_fields for site fields. System fields and document status are read-only.",
+	"properties": {"docstatus": {"not": {}}},
+	"description": "Field values by field name. docstatus can't be set, so documents stay drafts.",
 }
 
 
@@ -113,9 +111,7 @@ def name_field(example: str) -> dict:
 	return {"type": "string", "minLength": 1, "description": f"The record's name (ID), such as {example}."}
 
 
-def record_tools(
-	noun: str, doctypes: list[str], example: str, policy: dict
-) -> tuple[tuple[Tool, ...], tuple[Tool, ...]]:
+def record_tools(noun: str, doctypes: list[str], example: str) -> tuple[tuple[Tool, ...], tuple[Tool, ...]]:
 	"""The plain document tools for one app, as (reads, writes). There is no delete."""
 	doctype = {"type": "string", "enum": doctypes, "description": f"The {noun} record type."}
 	name = name_field(example)
@@ -175,7 +171,6 @@ def record_tools(
 			to_site=lambda args: ("get_doctype_schema", args),
 		),
 	)
-	writable = doctype | {"enum": list(policy)}
 	writes = (
 		Tool(
 			name="create_record",
@@ -184,8 +179,7 @@ def record_tools(
 				f"Use this to create one {noun} record. Search with list_records first so you don't make a duplicate: "
 				"calling it again creates another record. Saved as a draft; it can't submit documents."
 			),
-			properties={"doctype": writable, "data": DATA},
-			write_fields=policy,
+			properties={"doctype": doctype, "data": DATA},
 			required=("doctype", "data"),
 			read_only=False,
 			destructive=False,
@@ -198,8 +192,7 @@ def record_tools(
 				f"Use this to change field values of one {noun} record, after the user agrees to the change. "
 				"It overwrites the fields you pass and keeps no copy of the old values. It can't delete records."
 			),
-			properties={"doctype": writable, "name": name, "data": DATA},
-			write_fields=policy,
+			properties={"doctype": doctype, "name": name, "data": DATA},
 			required=("doctype", "name", "data"),
 			read_only=False,
 			destructive=True,
@@ -243,7 +236,7 @@ CRM_INSTRUCTIONS = (
 	"Ask the user before update_record. Records can't be deleted here. "
 	f"{UNTRUSTED}"
 )
-CRM_READS, CRM_WRITES = record_tools("CRM", CRM_DOCTYPES, "CRM-LEAD-2026-00001", write_policy.CRM)
+CRM_READS, CRM_WRITES = record_tools("CRM", CRM_DOCTYPES, "CRM-LEAD-2026-00001")
 
 CRM_TOOLS = (
 	PROFILE,
@@ -339,7 +332,7 @@ HELPDESK_INSTRUCTIONS = (
 	"An internal note is seen only by agents. Ask the user before update_record. Records can't be deleted here. "
 	f"{UNTRUSTED}"
 )
-HELPDESK_READS, HELPDESK_WRITES = record_tools("helpdesk", HELPDESK_DOCTYPES, "1024", write_policy.HELPDESK)
+HELPDESK_READS, HELPDESK_WRITES = record_tools("helpdesk", HELPDESK_DOCTYPES, "1024")
 
 HELPDESK_TOOLS = (
 	PROFILE,
@@ -437,7 +430,7 @@ LMS_INSTRUCTIONS = (
 	"Ask the user before update_record or enrolling learners. Records can't be deleted here. "
 	f"{UNTRUSTED}"
 )
-LMS_READS, LMS_WRITES = record_tools("course", LMS_DOCTYPES, "introduction-to-python", write_policy.LMS)
+LMS_READS, LMS_WRITES = record_tools("course", LMS_DOCTYPES, "introduction-to-python")
 
 LMS_TOOLS = (
 	PROFILE,
@@ -524,13 +517,11 @@ ERPNEXT_INSTRUCTIONS = (
 	"ERPNext on the user's own site: customers, suppliers, items, stock, quotations, orders, invoices, "
 	"payments, projects and issues. Search with list_records before creating a record, so you don't make "
 	"duplicates. Call get_record_fields before creating or updating a record type you have not used yet. "
-	"Write business records and drafts only. Submit documents in ERPNext. Child rows "
-	"can't be changed after creation. Ask the user before update_record. Records can't be deleted here. "
+	"Orders, invoices and payments you create are drafts; the user submits them in ERPNext. Submitted records "
+	"can't be changed. Ask the user before update_record. Records can't be deleted here. "
 	f"{UNTRUSTED}"
 )
-ERPNEXT_READS, ERPNEXT_WRITES = record_tools(
-	"ERPNext", ERPNEXT_DOCTYPES, "SAL-ORD-2026-00001", write_policy.ERP
-)
+ERPNEXT_READS, ERPNEXT_WRITES = record_tools("ERPNext", ERPNEXT_DOCTYPES, "SAL-ORD-2026-00001")
 
 ERPNEXT_TOOLS = (
 	PROFILE,
@@ -570,13 +561,11 @@ BUILDER_INSTRUCTIONS = (
 	"A page's block tree is JSON stored as a string in draft_blocks (or blocks while the draft is empty); "
 	"write the whole tree back with the modified value you read, so a newer save is not overwritten. "
 	"Call snapshot_page before you first change a page. Visitors see a page's blocks only after publish_page; "
-	"ask the user before publishing. Changes to components and tokens are live immediately, "
-	"so ask before update_record. Records can't be deleted here. "
+	"ask the user before publishing. Everything else, such as components, tokens and scripts, is live when saved, "
+	"so ask before update_record on those. Records can't be deleted here. "
 	f"{UNTRUSTED}"
 )
-BUILDER_READS, BUILDER_WRITES = record_tools(
-	"Builder", BUILDER_DOCTYPES, "page-5c4a2b1d", write_policy.BUILDER
-)
+BUILDER_READS, BUILDER_WRITES = record_tools("Builder", BUILDER_DOCTYPES, "page-5c4a2b1d")
 
 BUILDER_TOOLS = (
 	PROFILE,
