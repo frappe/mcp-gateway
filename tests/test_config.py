@@ -36,3 +36,31 @@ def test_newest_key_comes_first():
 def test_bad_settings_are_refused(env):
 	with pytest.raises(ValueError):
 		load_settings(env)
+
+
+@pytest.mark.parametrize(
+	"extra",
+	[
+		{"GATEWAY_CENTRAL_URL": "http://cloud.example.com"},
+		{"GATEWAY_CENTRAL_URL": "https://cloud.example.com/dashboard"},
+		{"GATEWAY_CENTRAL_URL": "https://user@cloud.example.com"},
+		{"GATEWAY_CENTRAL_SECRET": "too-short"},
+	],
+	ids=["http", "path", "userinfo", "short secret"],
+)
+def test_bad_frappe_cloud_settings_are_refused(extra):
+	with pytest.raises(ValueError):
+		load_settings(
+			{"GATEWAY_ISSUER": "https://gateway.example.com", "GATEWAY_KEYS": f"k1:{key(b'a')}"} | extra
+		)
+
+
+def test_frappe_cloud_needs_its_secret_off_local_dev():
+	keys = f"k1:{key(b'a')}"
+	central = {"GATEWAY_CENTRAL_URL": "https://cloud.example.com"}
+	live = {"GATEWAY_ISSUER": "https://gateway.example.com", "GATEWAY_KEYS": keys} | central
+	assert not load_settings(live).central_ready
+	assert load_settings(live | {"GATEWAY_CENTRAL_SECRET": "s" * 32}).central_ready
+	assert load_settings(
+		{"GATEWAY_ISSUER": "http://mcpgw.localhost:8002", "GATEWAY_KEYS": keys} | central
+	).central_ready
