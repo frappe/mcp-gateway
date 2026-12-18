@@ -440,3 +440,9 @@ def test_legacy_refresh_upgrades_without_reconnecting(client):
 	assert client.post("/revoke", data={"token": legacy}).status_code == 200
 	form["refresh_token"] = tokens["refresh_token"]
 	assert client.post("/token", data=form).status_code == 400
+
+
+def test_one_ai_app_address_can_register_many_users(client):
+	for _ in range(200):
+		response = client.post("/register", json={"client_name": "Claude", "redirect_uris": [REDIRECT]})
+		assert response.status_code == 201
