@@ -1,11 +1,13 @@
 ---
 name: frappe-crm
-description: Work in the user's Frappe CRM through the Frappe CRM connector. Use when the user asks about their leads, deals, contacts, organizations, notes, tasks or call logs, or wants to find, create, update or convert any of them. Do not use for email, calendars or CRMs other than Frappe CRM.
+description: Work in the user's Frappe CRM through the Frappe CRM connector. Use when the user asks about their leads, deals, contacts, organizations, notes, tasks or call logs, or wants to work with sales records. Do not use for email, calendars or CRMs other than Frappe CRM.
 ---
 
 # Working in Frappe CRM
 
 The connector reaches one Frappe CRM site, as the user who connected it. It sees only what that user's role allows, and it cannot delete anything or send email.
+
+Configuration records are read-only. Use `get_record_fields` to check required site fields. The connector supports ordinary editable custom fields subject to site permissions. If a required field is unavailable, explain how to finish in CRM. If a write result is uncertain, check the site before retrying.
 
 ## Find before you write
 
