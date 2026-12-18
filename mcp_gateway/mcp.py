@@ -8,7 +8,7 @@ from jsonschema import Draft202012Validator
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from mcp_gateway import __version__, write_policy
+from mcp_gateway import __version__
 from mcp_gateway.apps import App
 from mcp_gateway.limits import LimitExceeded
 from mcp_gateway.responses import clean
@@ -184,9 +184,6 @@ async def call_tool(request: Request, app: App, claims: dict, params: dict) -> d
 	arguments = params.get("arguments", {})
 	if problems := argument_problems(tool, arguments):
 		return error_result(f"Invalid tool arguments: {problems}")
-	if tool.write_fields:
-		if problem := await check_write(request, claims, tool, arguments):
-			return problem
 	site_tool, site_arguments = tool.to_site(arguments)
 	result = await forward(request, claims, site_tool, site_arguments)
 	if not tool.from_site or result["isError"]:
@@ -195,23 +192,6 @@ async def call_tool(request: Request, app: App, claims: dict, params: dict) -> d
 		return success_result(tool.from_site(result["structuredContent"], claims))
 	except ValueError as error:
 		return error_result(str(error))
-
-
-async def check_write(request, claims, tool, arguments):
-	doctype, data = arguments["doctype"], arguments["data"]
-	create = tool.name == "create_record"
-	schema = write_policy.fields_for(tool.write_fields[doctype], create)
-	extra = data.keys() - schema["properties"].keys()
-	if extra:
-		if not write_policy.can_extend(doctype, extra):
-			return error_result("This field cannot be changed through the connector.")
-		result = await forward(request, claims, "get_doctype_schema", {"doctype": doctype})
-		if result["isError"]:
-			return result
-		write_policy.add_site_fields(schema, result["structuredContent"], create)
-	if not Draft202012Validator(schema).is_valid(data):
-		return error_result("Check writable fields, linked records and child rows with get_record_fields.")
-	return None
 
 
 def argument_problems(tool: Tool, arguments) -> str:
