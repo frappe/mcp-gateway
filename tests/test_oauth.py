@@ -384,3 +384,29 @@ def test_token_path_is_the_frappe_one(client, site):
 )
 def test_reject_ambiguous_callbacks(client, uri):
 	assert client.post("/register", json={"redirect_uris": [uri]}).status_code == 400
+
+
+@pytest.mark.parametrize("field,value", [("resource", "https://other.example/mcp"), ("scope", "helpdesk")])
+def test_refresh_keeps_the_original_authorization(client, site, field, value):
+	client_id, code = sign_in(client)
+	tokens = exchange(client, client_id, code).json()
+	form = {
+		"grant_type": "refresh_token",
+		"client_id": client_id,
+		"refresh_token": tokens["refresh_token"],
+		field: value,
+	}
+	before = len(site.requests)
+	assert client.post("/token", data=form).status_code == 400
+	assert len(site.requests) == before
+
+
+def test_callback_before_site_selection_is_rejected(client):
+	page = client.get("/authorize", params=authorize_params(registered(client)))
+	client.post("/authorize", data={"consent": consent_token(page), "action": "frappe_cloud"})
+	assert client.get("/site/callback").status_code == 400
+
+
+def test_invalid_pkce_syntax_is_rejected(client):
+	params = authorize_params(registered(client), code_challenge="short")
+	assert query(client.get("/authorize", params=params))["error"] == "invalid_request"
