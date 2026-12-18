@@ -12,6 +12,7 @@ from mcp_gateway.apps import APPS, App
 from mcp_gateway.clients import ClientResolver, is_loopback
 from mcp_gateway.config import Settings, load_settings
 from mcp_gateway.grants import GrantStoreUnavailable, LocalGrants, grant_id
+from mcp_gateway.limits import RateLimits, RequestLimits, rate_limited
 from mcp_gateway.mcp import SiteRejectedToken, handle
 from mcp_gateway.metadata import (
 	app_origin,
@@ -37,6 +38,8 @@ def create_app(
 	"""`http` and `resolver` reach the network: tests pass fakes."""
 	settings = settings or load_settings()
 	app = Starlette(routes=routes(), exception_handlers={GrantStoreUnavailable: unavailable})
+	app.add_middleware(RequestLimits)
+	app.state.rates = RateLimits()
 	app.state.grants = LocalGrants()
 	app.state.settings = settings
 	app.state.sealer = Sealer(settings.keys, settings.current_key)
@@ -124,7 +127,10 @@ async def mcp(request: Request) -> Response:
 	if request.method == "GET":
 		return Response(status_code=405, headers={"Allow": "POST"})
 	try:
-		return await handle(request, app, await access_claims(request, app))
+		claims = await access_claims(request, app)
+		if not request.app.state.rates.allowed(grant_id(claims), "mcp"):
+			return rate_limited()
+		return await handle(request, app, claims)
 	except InvalidToken, SiteRejectedToken:
 		return unauthorized(request, app)
 

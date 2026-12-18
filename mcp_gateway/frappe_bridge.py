@@ -8,6 +8,7 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.wrappers import Response
 
 from mcp_gateway.grants import SiteGrants
+from mcp_gateway.limits import MAX_OAUTH, MAX_REQUEST
 from mcp_gateway.routing import OAUTH_OVERRIDES, is_app_path, is_gateway_path, settings_from_site_config
 
 SERVICE_USER = "mcp-gateway@service.example"
@@ -45,6 +46,9 @@ def site_url() -> str:
 def forward(path: str) -> Response:
 	"""Run the request through the gateway at `path`. Frappe may have read the body already."""
 	request = frappe.request
+	limit = MAX_REQUEST if path.endswith("/mcp") else MAX_OAUTH
+	if (request.content_length or 0) > limit:
+		return Response(status=413)
 	body = request.get_data(cache=True) or urlencode(list(request.form.items(multi=True))).encode()
 	environ = dict(request.environ)
 	environ.update({"PATH_INFO": path, "wsgi.input": io.BytesIO(body), "CONTENT_LENGTH": str(len(body))})

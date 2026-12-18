@@ -2,8 +2,23 @@ import asyncio
 
 import httpx
 import pytest
+from test_mcp import FakeSiteMcp, make_client
 
-from mcp_gateway.limits import LimitExceeded, bounded_response
+from mcp_gateway.limits import (
+	MAX_OAUTH,
+	MAX_REQUEST,
+	LimitExceeded,
+	RateLimits,
+	bounded_response,
+)
+
+
+@pytest.mark.parametrize(
+	"path,limit", [("/register", MAX_OAUTH), ("/token", MAX_OAUTH), ("/crm/mcp", MAX_REQUEST)]
+)
+def test_incoming_body_is_bounded(path, limit):
+	client = make_client(FakeSiteMcp())
+	assert client.post(path, content=b"x" * (limit + 1)).status_code == 413
 
 
 def test_limited_response_stops_reading_chunks():
@@ -19,3 +34,13 @@ def test_limited_response_stops_reading_chunks():
 				await bounded_response(client, "GET", "https://example.test", 6)
 
 	asyncio.run(check())
+
+
+def test_two_grants_behind_one_peer_have_separate_budgets(monkeypatch):
+	limits = RateLimits()
+	monkeypatch.setattr("mcp_gateway.limits.time.monotonic", lambda: 60)
+	assert all(limits.allowed("first", "mcp") for _ in range(1200))
+	assert not limits.allowed("first", "mcp")
+	assert limits.allowed("second", "mcp")
+	monkeypatch.setattr("mcp_gateway.limits.time.monotonic", lambda: 120)
+	assert limits.allowed("first", "mcp")
