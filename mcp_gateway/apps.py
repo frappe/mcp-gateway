@@ -48,7 +48,7 @@ CRM = App(
 	instructions=CRM_INSTRUCTIONS,
 	logo_svg=CRM_LOGO,
 	access=(
-		"{client} can read CRM records and call logs, create and update leads, deals, organizations, contacts, notes, tasks and call logs, convert leads, and post comments as you. It can't delete records or see anything your role doesn't allow."
+		"{client} will find, read, create and update leads, deals, contacts, notes and tasks as you. It can't delete records or see anything your role doesn't allow."
 	),
 	central_product="crm",
 )
@@ -68,7 +68,7 @@ HELPDESK = App(
 	instructions=HELPDESK_INSTRUCTIONS,
 	logo_svg=HELPDESK_LOGO,
 	access=(
-		"{client} can read Helpdesk records, edit contacts, customers and saved replies, create, update and assign tickets, email customers and add notes as you. It can't delete records or see anything your role doesn't allow."
+		"{client} will read tickets, reply to customers, add notes and update tickets as you. It can't delete records or see anything your role doesn't allow."
 	),
 	central_product="helpdesk",
 )
@@ -91,7 +91,7 @@ LMS = App(
 	instructions=LMS_INSTRUCTIONS,
 	logo_svg=LMS_LOGO,
 	access=(
-		"{client} can read learning records, manage courses, chapters, lessons, batches and enrollments as you. It can't delete records or see anything your role doesn't allow."
+		"{client} will read and update courses, batches and enrollments, and enroll learners, as you. It can't delete records or see anything your role doesn't allow."
 	),
 	central_product="lms",
 )
@@ -110,7 +110,7 @@ ERPNEXT = App(
 	instructions=ERPNEXT_INSTRUCTIONS,
 	logo_svg=ERPNEXT_LOGO,
 	access=(
-		"{client} can read ERP records and stock, and create and edit sales, purchasing, payment and delivery drafts, leads, opportunities, projects, tasks and issues as you. It can't delete, submit or cancel documents, or see anything your role doesn't allow."
+		"{client} will read customers, items, stock, orders and invoices, and create drafts, as you. It can't delete, submit or cancel documents, or see anything your role doesn't allow."
 	),
 	central_product="erpnext",
 )
@@ -129,7 +129,7 @@ BUILDER = App(
 	instructions=BUILDER_INSTRUCTIONS,
 	logo_svg=BUILDER_LOGO,
 	access=(
-		"{client} can read website records, create pages, edit titles, drafts, live components and styles, take and restore snapshots, and publish pages as you. "
+		"{client} will read and edit your website's pages, components and styles, and publish pages, as you. "
 		"It can't delete records or see anything your role doesn't allow."
 	),
 	central_product="builder",
