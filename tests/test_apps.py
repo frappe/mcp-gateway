@@ -159,3 +159,20 @@ def test_only_tools_that_reach_outside_the_site_are_open_world():
 		if tool.definition(app.scope)["annotations"]["openWorldHint"]
 	}
 	assert open_world == {("helpdesk", "reply_to_ticket"), ("builder", "publish_page")}
+
+
+def test_crm_consent_names_every_type_its_tools_can_write():
+	from mcp_gateway.tools import CRM_DOCTYPES
+
+	access = APPS["crm"].access.lower()
+	named = {
+		"CRM Lead": "leads",
+		"CRM Deal": "deals",
+		"Contact": "contacts",
+		"CRM Organization": "organizations",
+		"FCRM Note": "notes",
+		"CRM Task": "tasks",
+		"CRM Call Log": "call logs",
+	}
+	for doctype in CRM_DOCTYPES:
+		assert named.get(doctype, "crm settings") in access, doctype
