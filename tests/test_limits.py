@@ -44,3 +44,12 @@ def test_two_grants_behind_one_peer_have_separate_budgets(monkeypatch):
 	assert limits.allowed("second", "mcp")
 	monkeypatch.setattr("mcp_gateway.limits.time.monotonic", lambda: 120)
 	assert limits.allowed("first", "mcp")
+
+
+@pytest.mark.parametrize("value", [b"NaN", b"1e999", b"[" * 40 + b"0" + b"]" * 40])
+def test_invalid_or_deep_json_is_rejected(value):
+	site = FakeSiteMcp()
+	body = b'{"jsonrpc":"2.0","id":1,"method":"ping","params":{"value":' + value + b"}}"
+	response = make_client(site).post("/crm/mcp", content=body)
+	assert response.status_code == 400
+	assert not site.calls

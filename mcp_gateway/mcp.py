@@ -1,6 +1,7 @@
 import base64
 import binascii
 import json
+import math
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -27,7 +28,7 @@ HEADER_MISMATCH = -32020
 UNSUPPORTED_VERSION = -32022
 CACHE = {"ttlMs": 3600000, "cacheScope": "private"}
 SITE_TOOL_TIMEOUT = 30
-SITE_UNREACHABLE = "Your site could not be reached. Try again in a minute."
+SITE_UNREACHABLE = "The site did not confirm the result. Check for saved changes before retrying."
 MCP_OFF = (
 	"AI access is turned off on your site. A System Manager can turn it on in System Settings, AI Agents."
 )
@@ -62,10 +63,33 @@ async def handle(request: Request, app: App, claims: dict) -> Response:
 	return JSONResponse(result_envelope(request_id, result, version, app))
 
 
+def checked_json(data: bytes):
+	"""Reject deeply nested data, invalid Unicode and non-finite numbers before forwarding."""
+	value = json.loads(data)
+	check_value(value, 0)
+	return value
+
+
+def check_value(value, depth):
+	if depth > 32:
+		raise ValueError("Too many nested objects")
+	if isinstance(value, dict):
+		for key, item in value.items():
+			key.encode()
+			check_value(item, depth + 1)
+	elif isinstance(value, list):
+		for item in value:
+			check_value(item, depth + 1)
+	elif isinstance(value, str):
+		value.encode()
+	elif isinstance(value, float) and not math.isfinite(value):
+		raise ValueError("Invalid number")
+
+
 def parse_body(body: bytes) -> dict:
 	try:
-		payload = json.loads(body)
-	except ValueError, UnicodeDecodeError:
+		payload = checked_json(body)
+	except ValueError, UnicodeDecodeError, RecursionError:
 		raise McpError(PARSE_ERROR, "Body is not valid JSON") from None
 	if (
 		not isinstance(payload, dict)
@@ -156,7 +180,7 @@ async def call_tool(request: Request, app: App, claims: dict, params: dict) -> d
 	tool = app.tool(name) if isinstance(name, str) else None
 	if not tool:
 		raise McpError(METHOD_NOT_FOUND, f"Unknown tool: {name}", 404)
-	arguments = params.get("arguments") or {}
+	arguments = params.get("arguments", {})
 	if problems := argument_problems(tool, arguments):
 		return error_result(f"Invalid tool arguments: {problems}")
 	site_tool, site_arguments = tool.to_site(arguments)
@@ -172,8 +196,11 @@ async def call_tool(request: Request, app: App, claims: dict, params: dict) -> d
 def argument_problems(tool: Tool, arguments) -> str:
 	if not isinstance(arguments, dict):
 		return "arguments must be an object"
-	errors = sorted(Draft202012Validator(tool.input_schema()).iter_errors(arguments), key=str)
-	return "; ".join(f"{'.'.join(map(str, error.path)) or 'arguments'}: {error.message}" for error in errors)
+	error = next(Draft202012Validator(tool.input_schema()).iter_errors(arguments), None)
+	if not error:
+		return ""
+	field = ".".join(map(str, error.path)) or "arguments"
+	return f"{field[:128]} does not match the tool schema ({error.validator})"
 
 
 async def forward(request: Request, claims: dict, site_tool: str, arguments: dict) -> dict:
