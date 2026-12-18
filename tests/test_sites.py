@@ -74,3 +74,9 @@ def test_the_shared_client_keeps_no_cookies():
 	http = run(calls())
 	assert "cookie" not in seen[1].headers
 	assert len(http.cookies) == 0
+
+
+def test_the_shared_client_keeps_no_site_connection_and_ignores_proxy_settings():
+	http = outbound_client(5)
+	assert http._transport._pool._max_keepalive_connections == 0
+	assert not http.trust_env
