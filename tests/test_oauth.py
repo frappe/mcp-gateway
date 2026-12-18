@@ -19,6 +19,7 @@ RESOURCE = f"{ISSUER}/crm/mcp"
 SITE = "acme.frappe.cloud"
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"
 CHATGPT = "https://chatgpt.com/oauth/client.json"
+CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
 VERIFIER = "v" * 50
 
 
@@ -35,7 +36,8 @@ class FakeSite:
 		self.requests.append(request)
 		if request.url.host == "chatgpt.com":
 			return httpx.Response(
-				200, json={"client_id": CHATGPT, "client_name": "ChatGPT", "redirect_uris": [REDIRECT]}
+				200,
+				json={"client_id": CHATGPT, "client_name": "ChatGPT", "redirect_uris": [CHATGPT_REDIRECT]},
 			)
 		form = parse_qs(request.content.decode())
 		if request.url.path == REVOKE_PATH:
@@ -360,7 +362,7 @@ def test_a_revoke_that_cannot_reach_the_site_is_retryable(site):
 
 
 def test_chatgpt_signs_in_with_its_metadata_document(client):
-	page = client.get("/authorize", params=authorize_params(CHATGPT))
+	page = client.get("/authorize", params=authorize_params(CHATGPT, redirect_uri=CHATGPT_REDIRECT))
 	assert "ChatGPT wants access to Frappe CRM" in page.text
 
 
@@ -368,3 +370,17 @@ def test_token_path_is_the_frappe_one(client, site):
 	client_id, code = sign_in(client)
 	exchange(client, client_id, code)
 	assert site.requests[-1].url.path == TOKEN_PATH
+
+
+@pytest.mark.parametrize(
+	"uri",
+	[
+		"http://user@localhost:8000/cb",
+		"http://localhost:8000/cb#x",
+		"http://localhost:80000/cb",
+		"https://chatgpt.com/connector/oauth/%2e%2e",
+		"https://chatgpt.com/connector/oauth/abc#x",
+	],
+)
+def test_reject_ambiguous_callbacks(client, uri):
+	assert client.post("/register", json={"redirect_uris": [uri]}).status_code == 400

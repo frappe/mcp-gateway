@@ -129,14 +129,13 @@ def trusted_origin(request: Request, app: App) -> bool:
 	if origin is None:
 		return True
 	settings = request.app.state.settings
-	parts = urlsplit(origin)
-	if is_loopback(origin) or origin in (settings.issuer, app_origin(settings, app)):
+	if len(request.headers.getlist("origin")) != 1:
+		return False
+	if origin in (settings.issuer, app_origin(settings, app)):
 		return True
-	return (
-		parts.scheme == "https"
-		and parts.hostname in settings.cimd_hosts
-		and origin == f"https://{parts.hostname}"
-	)
+	if is_loopback(origin) and not urlsplit(origin).path:
+		return True
+	return origin in {"https://chatgpt.com", "https://claude.ai"}
 
 
 def access_claims(request: Request, app: App) -> dict:

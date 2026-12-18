@@ -1,3 +1,4 @@
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -14,11 +15,10 @@ ALLOWED_REDIRECTS = (
 	"https://platform.openai.com/apps-manage/oauth",
 	"https://claude.ai/api/mcp/auth_callback",
 )
-ALLOWED_REDIRECT_PREFIXES = ("https://chatgpt.com/connector/oauth/",)
-LOOPBACK_HOSTS = ("localhost", "127.0.0.1")
+CHATGPT_REDIRECT = "https://chatgpt.com/connector/oauth/"
+METADATA_CAPACITY = 128
 REGISTERED_PREFIX = "dcr."
 REGISTERED_TTL = 10 * 365 * 86400
-METADATA_CAPACITY = 128
 METADATA_TTL = 86400
 METADATA_MAX_BYTES = 10_000
 METADATA_TIMEOUT = 3
@@ -35,12 +35,18 @@ class Client:
 	redirect_uris: tuple[str, ...]
 
 	def allows(self, redirect_uri: str) -> bool:
-		return any(same_redirect(registered, redirect_uri) for registered in self.redirect_uris)
+		return is_allowed_redirect(redirect_uri) and any(
+			same_redirect(registered, redirect_uri) for registered in self.redirect_uris
+		)
 
 
 def is_loopback(uri: str) -> bool:
-	parts = urlsplit(uri)
-	return parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS
+	if not re.fullmatch(r"http://(?:localhost|127[.]0[.]0[.]1)(?::[0-9]{1,5})?(?:/[a-zA-Z0-9_./~-]*)?", uri):
+		return False
+	try:
+		return urlsplit(uri).port != 0 and not {".", ".."}.intersection(urlsplit(uri).path.split("/"))
+	except ValueError:
+		return False
 
 
 def same_redirect(registered: str, given: str) -> bool:
@@ -56,15 +62,20 @@ def same_redirect(registered: str, given: str) -> bool:
 def is_allowed_redirect(uri: str) -> bool:
 	if uri in ALLOWED_REDIRECTS or is_loopback(uri):
 		return True
-	return uri.startswith(ALLOWED_REDIRECT_PREFIXES) and ".." not in uri and "?" not in uri
+	return uri.startswith(CHATGPT_REDIRECT) and bool(
+		re.fullmatch(r"[A-Za-z0-9_-]+", uri[len(CHATGPT_REDIRECT) :])
+	)
 
 
 def register(sealer: Sealer, body: dict) -> dict:
 	"""Stateless registration (RFC 7591): the client ID is a sealed copy of the registration."""
 	redirect_uris = body.get("redirect_uris")
-	if not isinstance(redirect_uris, list) or not redirect_uris:
+	if not isinstance(redirect_uris, list) or not 1 <= len(redirect_uris) <= 10:
 		raise InvalidClient
-	if not all(isinstance(uri, str) and is_allowed_redirect(uri) for uri in redirect_uris):
+	if (
+		not all(isinstance(uri, str) and is_allowed_redirect(uri) for uri in redirect_uris)
+		or sum(map(len, redirect_uris)) > 1024
+	):
 		raise InvalidClient
 	name = str(body.get("client_name") or "AI app")[:100]
 	sealed = sealer.seal("client", {"name": name, "redirect_uris": redirect_uris}, REGISTERED_TTL)
@@ -92,8 +103,10 @@ class ClientResolver:
 	async def resolve(self, client_id: str) -> Client:
 		if client_id.startswith(REGISTERED_PREFIX):
 			return self.registered(client_id)
+		if len(client_id) > 2048 or not re.fullmatch(r"https://[a-z0-9.-]+/[A-Za-z0-9._~/-]+", client_id):
+			raise InvalidClient
 		parts = urlsplit(client_id)
-		if parts.scheme == "https" and parts.hostname in self.cimd_hosts:
+		if parts.hostname in self.cimd_hosts and not {".", ".."}.intersection(parts.path.split("/")):
 			return await self.metadata_document(client_id)
 		raise InvalidClient
 
@@ -136,4 +149,16 @@ def parse_document(url: str, document) -> Client:
 	if document.get("client_id") != url or not isinstance(redirect_uris, list):
 		raise InvalidClient
 	name = str(document.get("client_name") or urlsplit(url).hostname)[:100]
-	return Client(url, name, tuple(uri for uri in redirect_uris if isinstance(uri, str)))
+	host = urlsplit(url).hostname
+	hosts = {"chatgpt.com", "platform.openai.com"} if host == "chatgpt.com" else {host}
+	allowed = tuple(
+		uri
+		for uri in redirect_uris
+		if isinstance(uri, str)
+		and is_allowed_redirect(uri)
+		and urlsplit(uri).hostname in hosts
+		and not is_loopback(uri)
+	)
+	if not allowed:
+		raise InvalidClient
+	return Client(url, name, allowed)
