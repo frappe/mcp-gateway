@@ -84,7 +84,10 @@ KEY = "k1:" + "a" * 43
 def built(bridge, monkeypatch):
 	"""The settings each gateway build was made with."""
 	settings = []
-	monkeypatch.setattr("mcp_gateway.app.create_app", lambda value: settings.append(value) or value)
+	monkeypatch.setattr(
+		"mcp_gateway.app.create_app",
+		lambda value: settings.append(value) or SimpleNamespace(state=SimpleNamespace()),
+	)
 	monkeypatch.setattr(bridge, "ASGIMiddleware", lambda app: SimpleNamespace(app=app))
 	bridge._apps.clear()
 	bridge.frappe.local = SimpleNamespace(site="mcp.bom.frappe.cloud")

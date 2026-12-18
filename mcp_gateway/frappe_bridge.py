@@ -7,23 +7,27 @@ from a2wsgi import ASGIMiddleware
 from werkzeug.exceptions import HTTPException
 from werkzeug.wrappers import Response
 
+from mcp_gateway.grants import SiteGrants
+from mcp_gateway.limits import MAX_OAUTH, MAX_REQUEST
 from mcp_gateway.routing import OAUTH_OVERRIDES, is_app_path, is_gateway_path, settings_from_site_config
 
 SERVICE_USER = "mcp-gateway@service.example"
 OPENAI_CHALLENGE_PATH = "/.well-known/openai-apps-challenge"
 RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource"
 AUTHORIZATION_SERVER_PATH = "/.well-known/oauth-authorization-server"
-_apps: dict[str, tuple[str, ASGIMiddleware]] = {}
+_apps: dict[str, tuple[tuple[str, str], ASGIMiddleware]] = {}
 
 
 def gateway() -> ASGIMiddleware:
 	"""The gateway app for this site, rebuilt when its `mcp_gateway_*` config changes."""
-	site, config = frappe.local.site, gateway_config()
+	site, config = frappe.local.site, (site_url(), gateway_config())
 	cached = _apps.get(site)
 	if not cached or cached[0] != config:
 		from mcp_gateway.app import create_app
 
-		app = ASGIMiddleware(create_app(settings_from_site_config(frappe.conf, site_url())))
+		gateway_app = create_app(settings_from_site_config(frappe.conf, site_url()))
+		gateway_app.state.grants = SiteGrants(site)
+		app = ASGIMiddleware(gateway_app)
 		cached = _apps[site] = (config, app)
 	return cached[1]
 
@@ -42,6 +46,9 @@ def site_url() -> str:
 def forward(path: str) -> Response:
 	"""Run the request through the gateway at `path`. Frappe may have read the body already."""
 	request = frappe.request
+	limit = MAX_REQUEST if path.endswith("/mcp") else MAX_OAUTH
+	if (request.content_length or 0) > limit:
+		return Response(status=413)
 	body = request.get_data(cache=True) or urlencode(list(request.form.items(multi=True))).encode()
 	environ = dict(request.environ)
 	environ.update({"PATH_INFO": path, "wsgi.input": io.BytesIO(body), "CONTENT_LENGTH": str(len(body))})

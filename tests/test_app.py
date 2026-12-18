@@ -22,7 +22,7 @@ def client(app):
 
 
 def access_token(app, audience=RESOURCE, purpose="access"):
-	return app.state.sealer.seal(purpose, {"aud": audience}, ttl=60)
+	return app.state.sealer.seal(purpose, {"aud": audience, "app": "crm", "grant": "test"}, ttl=60)
 
 
 def test_health(client):

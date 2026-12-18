@@ -1,6 +1,6 @@
 # mcp-gateway
 
-One MCP address for ChatGPT and Claude that forwards each user to their own Frappe site. It stores nothing: the site's token is locked inside the gateway's own token, which only the gateway can open.
+One MCP address for ChatGPT and Claude that forwards each user to their own Frappe site. Site credentials are encrypted inside gateway tokens. The gateway records disconnected grants in its own database so all workers reject them.
 
 Each Frappe app is served at its own path, such as `/crm/mcp`, with its own scope and tools.
 
@@ -9,7 +9,7 @@ Each Frappe app is served at its own path, such as `/crm/mcp`, with its own scop
 The gateway is a Frappe app (v16), so Frappe Cloud v2 can host it on a site of its own.
 
 ```bash
-pilot get-app https://github.com/shahzeelahmed/mcp-gateway
+pilot get-app https://github.com/frappe/mcp-gateway
 pilot new-site mcp.bom.frappe.cloud --apps mcp_gateway
 pilot frappe --site mcp.bom.frappe.cloud set-config mcp_gateway_keys "k1:<32 random bytes, base64url>"
 ```
@@ -17,10 +17,20 @@ pilot frappe --site mcp.bom.frappe.cloud set-config mcp_gateway_keys "k1:<32 ran
 How it fits into Frappe:
 
 - A page renderer answers the gateway's paths: `/<app>/mcp`, `/<app>/oauth-protected-resource`, `/authorize`, `/site/callback`, `/connect/return`, `/health`.
-- The site's own OAuth discovery document (`/.well-known/oauth-authorization-server`) names Frappe's OAuth endpoints. The app overrides `authorize`, `get_token`, `revoke_token` and `register_client` to run the gateway's.
+- The gateway serves its own discovery document at `/.well-known/oauth-authorization-server`. The app overrides `authorize`, `get_token`, `revoke_token` and `register_client` to run the gateway's.
 - Frappe refuses bearer tokens it did not issue, so an auth hook lets them through on `/<app>/mcp`, as a user with no roles. The gateway then checks its own token.
 - Install turns on the site's OAuth discovery document and client registration, and adds that user.
 - The gateway itself is a Starlette app, run inside Frappe through `a2wsgi`, so it also runs alone for development.
+
+## Security and rollout
+
+- Deploy on a dedicated site. Configure a canonical HTTPS issuer, the HTTPS dashboard URL, and a random signing secret of at least 32 characters matching Central. Assign a distinct hostname to each app. Use separate encryption keys for each environment.
+- Run the gateway site migration before switching traffic. It creates the MCP Revoked Grant table. Drain older workers together so every request checks revocation. Keep the same issuer, resource URLs and encryption keys to preserve existing connections.
+- Old tokens remain valid until expiry. A successful refresh upgrades the connection automatically. Pre-upgrade access and refresh tokens have separate identifiers, so paired revocation for those tokens still depends on the site. New token families share a single ID across rotations.
+- Disconnect stores only a revocation identifier and expiry. Database failures return 503. Retry a 503 to confirm upstream revocation. A tool call already in progress can still finish. Daily cleanup removes revocations after 91 days. Standalone development keeps revocations in process memory, so use an ephemeral key for each run.
+- Enforce limits at ingress before Frappe reads request bodies. Allow up to 1 MiB for MCP and 64 KiB for OAuth. Each worker allows 1,200 MCP calls per grant per minute. OAuth endpoints have no per-address limit, since all of an AI app's users share its servers' addresses. Use shared edge limits. Redact authorization headers, cookies, query strings and bodies from logs.
+- Upstream servers must support identity encoding. Limits are 4 MiB per site tool response, 64 KiB per OAuth response and 10,000 bytes per client document. Tool results over 2 MiB of serialized JSON require a narrower query. Check site state before retrying writes.
+- Before retiring old keys, allow for client registrations as well as refresh tokens. Removing a key invalidates registrations sealed with it. On emergency retirement, have affected clients register and sign in again.
 
 ## Run alone
 

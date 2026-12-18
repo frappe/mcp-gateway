@@ -34,7 +34,7 @@ class Sealer:
 		try:
 			opened = jwe.decrypt_compact(token, lambda guest: self.guest_key(guest, purpose), ALGORITHMS)
 			claims = json.loads(opened.plaintext)
-		except (JoseError, ValueError, KeyError) as error:
+		except (JoseError, ValueError, KeyError, TypeError, RecursionError) as error:
 			raise InvalidToken from error
 		if claims.get("typ") != purpose or claims.get("exp", 0) <= self.now():
 			raise InvalidToken
