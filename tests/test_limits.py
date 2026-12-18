@@ -2,11 +2,12 @@ import asyncio
 
 import httpx
 import pytest
-from test_mcp import FakeSiteMcp, make_client
+from test_mcp import FakeSiteMcp, call, make_client, ok
 
 from mcp_gateway.limits import (
 	MAX_OAUTH,
 	MAX_REQUEST,
+	MAX_RESPONSE,
 	LimitExceeded,
 	RateLimits,
 	bounded_response,
@@ -53,3 +54,40 @@ def test_invalid_or_deep_json_is_rejected(value):
 	response = make_client(site).post("/crm/mcp", content=body)
 	assert response.status_code == 400
 	assert not site.calls
+
+
+@pytest.mark.parametrize(
+	"response",
+	[
+		httpx.Response(200, content=b"x" * (MAX_RESPONSE + 1)),
+		httpx.Response(200, json=ok({"rows": ["x" * 4000] * 550})),
+		httpx.Response(200, json={"result": {"content": []}}),
+		httpx.Response(500, json=ok({"saved": True})),
+	],
+)
+def test_unconfirmed_or_unbounded_results_are_errors(response):
+	site = FakeSiteMcp()
+	site.reply = lambda body: response
+	result = call(make_client(site), "list_records", {"doctype": "CRM Deal"})
+	assert result["isError"]
+
+
+def test_large_timeline_is_returned_without_silent_row_loss():
+	site = FakeSiteMcp()
+	rows = ["x" * 4000] * 40
+	site.reply = lambda body: httpx.Response(200, json=ok({"rows": rows}))
+	result = call(make_client(site), "get_activities", {"name": "DEAL-1"})
+	assert result["structuredContent"]["rows"] == rows
+
+
+def test_site_error_returns_guidance_without_sensitive_details():
+	site = FakeSiteMcp()
+	error = {
+		"error": {"message": "Mandatory fields missing for secret@example.com"},
+		"jsonrpc": "2.0",
+		"id": 1,
+	}
+	site.reply = lambda body: httpx.Response(200, json=error)
+	result = call(make_client(site), "list_records", {"doctype": "CRM Deal"})
+	assert "get_record_fields" in result["content"][0]["text"]
+	assert "secret" not in str(result)
