@@ -143,3 +143,14 @@ def test_the_standard_metadata_paths_need_an_app_host():
 
 def test_the_root_mcp_path_needs_an_app_host():
 	assert TestClient(per_app_hosts(), base_url=ISSUER).post("/mcp", json={}).status_code == 404
+
+
+def test_an_app_host_serves_its_icon():
+	response = TestClient(per_app_hosts(), base_url="https://crm.mcp.example.com").get("/favicon.ico")
+	assert response.status_code == 200
+	assert response.headers["content-type"] == "image/png"
+	assert response.content.startswith(b"\x89PNG")
+
+
+def test_the_issuer_host_has_no_app_icon():
+	assert TestClient(per_app_hosts(), base_url=ISSUER).get("/favicon.ico").status_code == 404
