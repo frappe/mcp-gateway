@@ -157,7 +157,7 @@ def show_consent(request: Request, client: Client, app: App, scope: str) -> Resp
 
 def render_consent(request: Request, claims: dict, token: str) -> Response:
 	settings = request.app.state.settings
-	if not settings.central_url:
+	if not settings.central_ready:
 		return error_page(NOT_SET_UP, 503, APPS[claims["app"]])
 	redirect_uri = claims["redirect_uri"]
 	consent = Consent(
@@ -180,7 +180,7 @@ async def approve(request: Request) -> Response:
 		return error_page(EXPIRED)
 	if not hmac.compare_digest(request.cookies.get(cookie_name(request, "gw_consent"), ""), claims["nonce"]):
 		return error_page(EXPIRED)
-	if form.get("action") == "frappe_cloud" and request.app.state.settings.central_url:
+	if form.get("action") == "frappe_cloud" and request.app.state.settings.central_ready:
 		return to_frappe_cloud(request, claims)
 	return redirect_error(request, claims["redirect_uri"], "access_denied", claims["state"])
 
@@ -238,8 +238,8 @@ async def connect_return(request: Request) -> Response:
 
 
 def central_site(request: Request, return_nonce: str) -> str:
-	"""The site Frappe Cloud chose. With `central_secret` set, Frappe Cloud's signature over the way back and the
-	site must match. The site may add its own copy of `site`, which must agree."""
+	"""The site Frappe Cloud chose: its signature over the way back and the site must match. Only a local dev
+	gateway without a secret skips it. The site may add its own copy of `site`, which must agree."""
 	settings = request.app.state.settings
 	sites = set(request.query_params.getlist("site"))
 	if len(sites) != 1:
@@ -250,6 +250,8 @@ def central_site(request: Request, return_nonce: str) -> str:
 		expected = hmac.new(settings.central_secret.encode(), message, hashlib.sha256).hexdigest()
 		if not hmac.compare_digest(request.query_params.get("site_signature", ""), expected):
 			raise InvalidSite
+	elif settings.is_secure:
+		raise InvalidSite
 	return site
 
 
@@ -379,27 +381,30 @@ def issue(request: Request, claims: dict, site_tokens: dict) -> dict:
 
 
 async def revoke(request: Request) -> Response:
-	"""RFC 7009: revoke at the site when the token is ours, always answer 200."""
+	"""RFC 7009: revoke at the site when the token is ours. A token that isn't ours gets 200; one the site did
+	not confirm revoking gets a retryable 503, so the client doesn't report a disconnect that didn't happen."""
 	value = str((await request.form()).get("token", ""))
 	for purpose, field, hint in (("access", "st", "access_token"), ("refresh", "srt", "refresh_token")):
 		try:
 			claims = request.app.state.sealer.open(purpose, value)
 		except InvalidToken:
 			continue
-		await revoke_on_site(request, claims, claims[field], hint)
+		if not await revoke_on_site(request, claims, claims[field], hint):
+			return JSONResponse({"error": "temporarily_unavailable"}, 503, headers=NO_STORE)
 		break
 	return Response(headers=NO_STORE)
 
 
-async def revoke_on_site(request: Request, claims: dict, site_token_value: str, hint: str) -> None:
+async def revoke_on_site(request: Request, claims: dict, site_token_value: str, hint: str) -> bool:
 	data = {
 		"token": site_token_value,
 		"token_type_hint": hint,
 		"client_id": APPS[claims["app"]].site_client_id,
 	}
 	try:
-		await post_to_site(
+		response = await post_to_site(
 			request.app.state.http, claims["site"], REVOKE_PATH, request.app.state.resolver, data=data
 		)
 	except InvalidSite, httpx.HTTPError:
-		pass
+		return False
+	return response.is_success
