@@ -61,11 +61,19 @@ async def post_to_site(
 
 
 def outbound_client(timeout: float, transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
-	"""One client for every user's calls, so it keeps no cookies: a site could set one for its parent domain."""
+	"""One client for every user's calls, so it keeps no cookies: a site could set one for its parent domain.
+	Site calls go to an address, and sites on one server share it. A kept connection was verified for the
+	first site's name only, so none is kept: each call makes its own TLS handshake for its own site.
+	Proxy settings from the environment are ignored."""
 	from http.cookiejar import CookieJar, DefaultCookiePolicy
 
 	no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
-	return httpx.AsyncClient(timeout=timeout, follow_redirects=False, cookies=no_cookies, transport=transport)
+	transport = transport or httpx.AsyncHTTPTransport(
+		limits=httpx.Limits(max_keepalive_connections=0), trust_env=False
+	)
+	return httpx.AsyncClient(
+		timeout=timeout, follow_redirects=False, cookies=no_cookies, transport=transport, trust_env=False
+	)
 
 
 def site_url(host: str, path: str) -> str:

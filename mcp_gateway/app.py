@@ -9,7 +9,7 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 
 from mcp_gateway.apps import APPS, App
-from mcp_gateway.clients import ClientResolver
+from mcp_gateway.clients import ClientResolver, is_loopback
 from mcp_gateway.config import Settings, load_settings
 from mcp_gateway.mcp import SiteRejectedToken, handle
 from mcp_gateway.metadata import (
@@ -111,6 +111,8 @@ async def openai_challenge(request: Request) -> Response:
 async def mcp(request: Request) -> Response:
 	"""MCP endpoint. Every POST needs an access token made by this gateway for this app."""
 	app = get_app(request)
+	if not trusted_origin(request, app):
+		return jsonrpc_error(None, INVALID_REQUEST, "Origin not allowed", status=403)
 	if request.method == "HEAD":
 		return Response()
 	if request.method == "GET":
@@ -119,6 +121,22 @@ async def mcp(request: Request) -> Response:
 		return await handle(request, app, access_claims(request, app))
 	except InvalidToken, SiteRejectedToken:
 		return unauthorized(request, app)
+
+
+def trusted_origin(request: Request, app: App) -> bool:
+	"""MCP over HTTP: a browser's Origin must be ours, an AI app's, or loopback. Server calls send none."""
+	origin = request.headers.get("origin")
+	if origin is None:
+		return True
+	settings = request.app.state.settings
+	parts = urlsplit(origin)
+	if is_loopback(origin) or origin in (settings.issuer, app_origin(settings, app)):
+		return True
+	return (
+		parts.scheme == "https"
+		and parts.hostname in settings.cimd_hosts
+		and origin == f"https://{parts.hostname}"
+	)
 
 
 def access_claims(request: Request, app: App) -> dict:
@@ -147,10 +165,19 @@ def jsonrpc_error(request_id, code: int, message: str, status: int = 200) -> Res
 	return JSONResponse(body, status_code=status)
 
 
+def served_here(request: Request, app: App) -> bool:
+	"""`/<app>/...` answers on the issuer and on that app's own host, not on another app's."""
+	settings = request.app.state.settings
+	hosts = {urlsplit(settings.issuer).hostname, urlsplit(app_origin(settings, app)).hostname}
+	return request.url.hostname in hosts
+
+
 def get_app(request: Request) -> App:
 	"""The app named in the path, or at the root, the app whose own host this is."""
 	if "app" in request.path_params:
 		app = APPS.get(request.path_params["app"])
+		if app and not served_here(request, app):
+			app = None
 	else:
 		settings = request.app.state.settings
 		app = next(

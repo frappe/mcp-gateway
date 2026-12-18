@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import re
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -12,6 +14,7 @@ from mcp_gateway.sites import AUTHORIZE_PATH, REVOKE_PATH, TOKEN_PATH, normalize
 
 ISSUER = "https://mcp.bom.frappe.cloud"
 CENTRAL = "https://cloud.example.com"
+SECRET = "s" * 32
 RESOURCE = f"{ISSUER}/crm/mcp"
 SITE = "acme.frappe.cloud"
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"
@@ -26,6 +29,7 @@ class FakeSite:
 		self.requests = []
 		self.codes = {"site-code"}
 		self.refresh_tokens = {"site-refresh-1"}
+		self.revoke_status = 200
 
 	def __call__(self, request: httpx.Request) -> httpx.Response:
 		self.requests.append(request)
@@ -35,7 +39,7 @@ class FakeSite:
 			)
 		form = parse_qs(request.content.decode())
 		if request.url.path == REVOKE_PATH:
-			return httpx.Response(200)
+			return httpx.Response(self.revoke_status)
 		return self.token(form)
 
 	def token(self, form: dict) -> httpx.Response:
@@ -71,7 +75,7 @@ def site():
 
 
 def make_client(site, resolver=public, **overrides):
-	overrides = {"central_url": CENTRAL} | overrides
+	overrides = {"central_url": CENTRAL, "central_secret": SECRET} | overrides
 	settings = Settings(issuer=ISSUER, keys={"k1": b"k" * 32}, current_key="k1", **overrides)
 	app = create_app(settings, http=httpx.AsyncClient(transport=httpx.MockTransport(site)), resolver=resolver)
 	return TestClient(app, base_url=ISSUER, follow_redirects=False)
@@ -116,7 +120,13 @@ def approve(client, site_address=SITE, action="frappe_cloud", client_id=None):
 	response = client.post("/authorize", data={"consent": consent_token(page), "action": action})
 	if action != "frappe_cloud":
 		return response
-	return client.get(f"{query(response)['return_to']}&{urlencode({'site': site_address})}")
+	return client.get(signed(query(response)["return_to"], site_address))
+
+
+def signed(return_to: str, site: str, secret: str = SECRET) -> str:
+	"""The way back as Frappe Cloud sends it."""
+	signature = hmac.new(secret.encode(), f"{return_to}\n{site}".encode(), hashlib.sha256).hexdigest()
+	return f"{return_to}&{urlencode({'site': site, 'site_signature': signature})}"
 
 
 def sign_in(client) -> tuple[str, str]:
@@ -325,6 +335,28 @@ def test_revoke_revokes_at_the_site(client, site):
 	assert site.requests[-1].url.path == REVOKE_PATH
 	assert site.last_form()["token"].startswith("site-access")
 	assert client.post("/revoke", data={"token": "not-ours"}).status_code == 200
+
+
+@pytest.mark.parametrize("status", [400, 500, 503])
+def test_a_revoke_the_site_did_not_confirm_is_retryable(client, site, status):
+	client_id, code = sign_in(client)
+	refresh = exchange(client, client_id, code).json()["refresh_token"]
+	site.revoke_status = status
+	response = client.post("/revoke", data={"token": refresh})
+	assert response.status_code == 503
+	assert response.json() == {"error": "temporarily_unavailable"}
+
+
+def test_a_revoke_that_cannot_reach_the_site_is_retryable(site):
+	client = make_client(site)
+	client_id, code = sign_in(client)
+	access = exchange(client, client_id, code).json()["access_token"]
+
+	def unreachable(request):
+		raise httpx.ConnectError("down", request=request)
+
+	client.app.state.http = httpx.AsyncClient(transport=httpx.MockTransport(unreachable))
+	assert client.post("/revoke", data={"token": access}).status_code == 503
 
 
 def test_chatgpt_signs_in_with_its_metadata_document(client):
