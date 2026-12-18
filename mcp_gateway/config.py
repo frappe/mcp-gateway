@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 KEY_BYTES = 32
+MIN_SECRET_LENGTH = 32
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,11 @@ class Settings:
 	def is_secure(self) -> bool:
 		return self.issuer.startswith("https://")
 
+	@property
+	def central_ready(self) -> bool:
+		"""Frappe Cloud is set up, and off local dev it signs the site it sends back."""
+		return bool(self.central_url and (self.central_secret or not self.is_secure))
+
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
 	"""Read settings from `GATEWAY_*` environment variables."""
@@ -41,8 +47,8 @@ def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
 		privacy_url=env.get("GATEWAY_PRIVACY_URL") or None,
 		terms_url=env.get("GATEWAY_TERMS_URL") or None,
 		cimd_hosts=parse_list(env.get("GATEWAY_CIMD_HOSTS", "chatgpt.com,claude.ai")),
-		central_url=(env.get("GATEWAY_CENTRAL_URL") or "").rstrip("/") or None,
-		central_secret=env.get("GATEWAY_CENTRAL_SECRET") or None,
+		central_url=parse_origin(env.get("GATEWAY_CENTRAL_URL", ""), "GATEWAY_CENTRAL_URL") or None,
+		central_secret=parse_secret(env.get("GATEWAY_CENTRAL_SECRET", "")),
 		app_origins={
 			slug: parse_issuer(url) for slug, url in parse_pairs(env.get("GATEWAY_APP_ORIGINS", "")).items()
 		},
@@ -62,11 +68,28 @@ def parse_pairs(value: str) -> dict[str, str]:
 
 def parse_issuer(issuer: str) -> str:
 	"""The public origin, https except on localhost and `*.localhost` dev sites."""
-	issuer = issuer.rstrip("/")
-	host = urlsplit(issuer).hostname or ""
-	if issuer.startswith("https://") or (issuer.startswith("http://") and is_local(host)):
-		return issuer
-	raise ValueError("GATEWAY_ISSUER must be an https origin")
+	return parse_origin(issuer, "GATEWAY_ISSUER")
+
+
+def parse_origin(value: str, name: str) -> str:
+	"""An https origin, or http on localhost and `*.localhost` dev sites. Empty stays empty."""
+	value = value.strip().rstrip("/")
+	if not value:
+		return value
+	parts = urlsplit(value)
+	if parts.path or parts.query or parts.fragment or parts.username or not parts.hostname:
+		raise ValueError(f"{name} must be a bare origin")
+	if parts.scheme == "https" or (parts.scheme == "http" and is_local(parts.hostname)):
+		return value
+	raise ValueError(f"{name} must be an https origin")
+
+
+def parse_secret(value: str) -> str | None:
+	"""A shared secret long enough that it can't be guessed."""
+	value = value.strip()
+	if value and len(value) < MIN_SECRET_LENGTH:
+		raise ValueError(f"GATEWAY_CENTRAL_SECRET must be at least {MIN_SECRET_LENGTH} characters")
+	return value or None
 
 
 def is_local(host: str) -> bool:
