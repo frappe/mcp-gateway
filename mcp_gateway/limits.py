@@ -32,7 +32,7 @@ class RateLimits:
 		if len(self.counts) >= 8192 and key not in self.counts:
 			return False
 		self.counts[key] = self.counts.get(key, 0) + 1
-		return self.counts[key] <= (120 if bucket in ("/authorize", "/register") else 1200)
+		return self.counts[key] <= 1200
 
 
 def rate_limited():
@@ -47,11 +47,6 @@ class RequestLimits:
 		if scope["type"] != "http":
 			return await self.app(scope, receive, send)
 		request = Request(scope, receive)
-		path = scope["path"]
-		if path in ("/authorize", "/register", "/token", "/revoke"):
-			peer = request.client.host if request.client else ""
-			if not request.app.state.rates.allowed(peer, path):
-				return await rate_limited()(scope, receive, send)
 		if request.method != "POST":
 			return await self.app(scope, receive, send)
 		await self.post(request, receive, send)
