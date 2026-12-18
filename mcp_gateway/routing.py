@@ -4,7 +4,16 @@ from mcp_gateway.apps import APPS
 from mcp_gateway.config import Settings, load_settings
 
 # Paths the gateway answers on a Frappe site. `/api/*`, `/.well-known/*` and assets stay Frappe's.
-GATEWAY_PATHS = ("authorize", "token", "register", "revoke", "site/callback", "connect/return", "health")
+GATEWAY_PATHS = (
+	"authorize",
+	"token",
+	"register",
+	"revoke",
+	"site/callback",
+	"connect/return",
+	"health",
+	"favicon.ico",
+)
 APP_PATHS = ("mcp", "oauth-protected-resource")
 # Frappe's OAuth endpoints, which the site's own discovery document names, and where each goes.
 OAUTH_OVERRIDES = {

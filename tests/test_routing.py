@@ -8,7 +8,14 @@ KEY = base64.urlsafe_b64encode(b"k" * 32).decode().rstrip("=")
 
 
 def test_gateway_paths():
-	for path in ("/authorize", "token", "/site/callback", "/crm/mcp", "crm/oauth-protected-resource/"):
+	for path in (
+		"/authorize",
+		"token",
+		"/site/callback",
+		"/crm/mcp",
+		"crm/oauth-protected-resource/",
+		"/favicon.ico",
+	):
 		assert is_gateway_path(path)
 	for path in ("/app", "/api/method/ping", "/crm", "/insights/mcp", "/crm/mcp/x", "/login"):
 		assert not is_gateway_path(path)
