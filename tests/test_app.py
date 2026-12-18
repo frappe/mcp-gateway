@@ -18,7 +18,7 @@ def app():
 
 @pytest.fixture
 def client(app):
-	return TestClient(app)
+	return TestClient(app, base_url=ISSUER)
 
 
 def access_token(app, audience=RESOURCE, purpose="access"):
@@ -154,3 +154,36 @@ def test_an_app_host_serves_its_icon():
 
 def test_the_issuer_host_has_no_app_icon():
 	assert TestClient(per_app_hosts(), base_url=ISSUER).get("/favicon.ico").status_code == 404
+
+
+@pytest.mark.parametrize(
+	"origin",
+	["https://evil.example.com", "https://chatgpt.com.evil.example.com", "http://chatgpt.com", "null"],
+)
+def test_mcp_refuses_a_browser_origin_it_does_not_trust(client, origin):
+	response = client.post("/crm/mcp", json={}, headers={"Origin": origin})
+	assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+	"origin",
+	[ISSUER, "https://chatgpt.com", "https://claude.ai", "http://127.0.0.1:6274", "http://localhost:6274"],
+)
+def test_mcp_lets_trusted_origins_through_to_sign_in(client, origin):
+	assert client.post("/crm/mcp", json={}, headers={"Origin": origin}).status_code == 401
+
+
+def test_an_app_path_does_not_answer_on_another_apps_host():
+	settings = Settings(
+		issuer=ISSUER,
+		keys={"k1": b"k" * 32},
+		current_key="k1",
+		app_origins={"crm": "https://crm.mcp.example.com", "helpdesk": "https://helpdesk.mcp.example.com"},
+	)
+	crm = TestClient(create_app(settings), base_url="https://crm.mcp.example.com")
+	assert crm.post("/helpdesk/mcp", json={}).status_code == 404
+	assert crm.post("/crm/mcp", json={}).status_code == 401
+	assert (
+		TestClient(create_app(settings), base_url="https://other.example.com").post("/crm/mcp").status_code
+		== 404
+	)
