@@ -1,3 +1,4 @@
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import httpx
@@ -23,6 +24,7 @@ from mcp_gateway.sites import Resolver, outbound_client, resolve_host
 from mcp_gateway.tokens import InvalidToken, Sealer
 
 INVALID_REQUEST = -32600
+ASSETS = Path(__file__).parent / "assets"
 
 
 SITE_TIMEOUT = 8
@@ -45,6 +47,7 @@ def create_app(
 def routes() -> list[Route]:
 	return [
 		Route("/health", health),
+		Route("/favicon.ico", favicon),
 		Route("/.well-known/oauth-authorization-server", authorization_server),
 		Route("/.well-known/oauth-protected-resource/{app}/mcp", protected_resource),
 		Route("/.well-known/oauth-protected-resource/mcp", protected_resource),
@@ -65,6 +68,20 @@ def routes() -> list[Route]:
 
 async def health(request: Request) -> Response:
 	return JSONResponse({"status": "ok"})
+
+
+async def favicon(request: Request) -> Response:
+	"""An app host's icon: its PNG when the gateway ships one, else its SVG mark."""
+	app = get_app(request)
+	png = ASSETS / f"{app.slug}.png"
+	if png.exists():
+		return Response(png.read_bytes(), media_type="image/png", headers=ICON_CACHE)
+	if app.logo_svg:
+		return Response(app.logo_svg, media_type="image/svg+xml", headers=ICON_CACHE)
+	raise HTTPException(404)
+
+
+ICON_CACHE = {"Cache-Control": "public, max-age=86400"}
 
 
 async def authorization_server(request: Request) -> Response:
