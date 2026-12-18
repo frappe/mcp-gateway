@@ -13,12 +13,12 @@ SERVICE_USER = "mcp-gateway@service.example"
 OPENAI_CHALLENGE_PATH = "/.well-known/openai-apps-challenge"
 RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource"
 AUTHORIZATION_SERVER_PATH = "/.well-known/oauth-authorization-server"
-_apps: dict[str, tuple[str, ASGIMiddleware]] = {}
+_apps: dict[str, tuple[tuple[str, str], ASGIMiddleware]] = {}
 
 
 def gateway() -> ASGIMiddleware:
 	"""The gateway app for this site, rebuilt when its `mcp_gateway_*` config changes."""
-	site, config = frappe.local.site, gateway_config()
+	site, config = frappe.local.site, (site_url(), gateway_config())
 	cached = _apps.get(site)
 	if not cached or cached[0] != config:
 		from mcp_gateway.app import create_app
