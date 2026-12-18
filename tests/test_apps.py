@@ -1,5 +1,6 @@
 import httpx
 import pytest
+from jsonschema import Draft202012Validator
 from starlette.testclient import TestClient
 from test_mcp import ISSUER, SITE, FakeSiteMcp, ok, public
 
@@ -159,3 +160,74 @@ def test_only_tools_that_reach_outside_the_site_are_open_world():
 		if tool.definition(app.scope)["annotations"]["openWorldHint"]
 	}
 	assert open_world == {("helpdesk", "reply_to_ticket"), ("builder", "publish_page")}
+
+
+@pytest.mark.parametrize(
+	"slug,doctype,data",
+	[
+		("crm", "CRM Lead Status", {"name": "New"}),
+		("crm", "CRM Lead", {"flags": {"ignore_permissions": True}}),
+		("crm", "CRM Lead", {"deal_value": 1}),
+		("crm", "FCRM Note", {"reference_docname": "orphan"}),
+		("crm", "CRM Task", {"reference_doctype": "User", "reference_docname": "user"}),
+		("helpdesk", "HD Team", {"team_name": "support"}),
+		("lms", "LMS Certificate", {"title": "course"}),
+		("erpnext", "Company", {"company_name": "New"}),
+		("erpnext", "Sales Invoice", {"items": [{"item_code": "a", "qty": 2, "docstatus": 1}]}),
+		("builder", "Builder Client Script", {"script": "test"}),
+		("builder", "Builder Page", {"published": 1}),
+	],
+)
+@pytest.mark.parametrize("name", ["create_record", "update_record"])
+def test_unapproved_writes_never_reach_the_site(slug, doctype, data, name):
+	site = FakeSiteMcp()
+	args = {"doctype": doctype, "data": data}
+	if name == "update_record":
+		args["name"] = "record"
+	result = rpc(app_client(site, slug), slug, "tools/call", {"name": name, "arguments": args})
+	assert result["isError"]
+	assert all(body["params"]["name"] == "get_doctype_schema" for _, body in site.calls)
+
+
+@pytest.mark.parametrize(
+	"slug,doctype,data",
+	[
+		("crm", "CRM Lead", {"first_name": "Jane", "email": "jane@example.test", "status": "New"}),
+		(
+			"crm",
+			"FCRM Note",
+			{"title": "Call", "reference_doctype": "CRM Deal", "reference_docname": "DEAL-1"},
+		),
+		("helpdesk", "HD Ticket", {"subject": "Question"}),
+		("lms", "LMS Course", {"title": "Course", "instructors": [{"instructor": "a@example.test"}]}),
+		("erpnext", "Sales Order", {"customer": "Acme", "items": [{"item_code": "A", "qty": 1}]}),
+		("builder", "Builder Page", {"page_title": "Home", "draft_blocks": "[]"}),
+	],
+)
+def test_approved_fields_reach_the_site(slug, doctype, data):
+	args = {"doctype": doctype, "data": data}
+	assert forwarded(slug, "create_record", args)["arguments"] == args
+
+
+@pytest.mark.parametrize(
+	"allowed,level,readonly,success",
+	[(True, 0, False, True), (False, 0, False, False), (True, 1, False, False), (True, 0, True, False)],
+)
+def test_required_custom_field_uses_current_site_permissions(allowed, level, readonly, success):
+	site = FakeSiteMcp()
+	field = {"fieldname": "custom_region", "fieldtype": "Data", "read_only": readonly, "permlevel": level}
+	schema = {"fields": [field], "permissions": {"create": allowed}}
+	site.reply = lambda body: httpx.Response(200, json=ok(schema))
+	args = {"doctype": "CRM Lead", "data": {"first_name": "A", "custom_region": "East"}}
+	result = rpc(app_client(site, "crm"), "crm", "tools/call", {"name": "create_record", "arguments": args})
+	assert result["isError"] is not success
+	expected = ["get_doctype_schema", "create_document"] if success else ["get_doctype_schema"]
+	assert [body["params"]["name"] for _, body in site.calls] == expected
+
+
+def test_provider_schemas_do_not_require_conditional_keywords():
+	for app in APPS.values():
+		for tool in app.tools:
+			assert "allOf" not in tool.input_schema()
+			Draft202012Validator.check_schema(tool.input_schema())
+			Draft202012Validator.check_schema(tool.definition(app.scope)["outputSchema"])
