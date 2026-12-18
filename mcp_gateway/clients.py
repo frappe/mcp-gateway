@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from mcp_gateway.limits import bounded_response
 from mcp_gateway.tokens import InvalidToken, Sealer
 
 # Where a registered client may send users back to: ChatGPT, OpenAI's app review, Claude, and loopback for Claude Code.
@@ -17,6 +18,7 @@ ALLOWED_REDIRECT_PREFIXES = ("https://chatgpt.com/connector/oauth/",)
 LOOPBACK_HOSTS = ("localhost", "127.0.0.1")
 REGISTERED_PREFIX = "dcr."
 REGISTERED_TTL = 10 * 365 * 86400
+METADATA_CAPACITY = 128
 METADATA_TTL = 86400
 METADATA_MAX_BYTES = 10_000
 METADATA_TIMEOUT = 3
@@ -107,19 +109,23 @@ class ClientResolver:
 		if cached and cached[0] > self.now():
 			return cached[1]
 		client = parse_document(url, await self.fetch(url))
+		if len(self.documents) >= METADATA_CAPACITY:
+			self.documents.pop(next(iter(self.documents)))
 		self.documents[url] = (self.now() + METADATA_TTL, client)
 		return client
 
 	async def fetch(self, url: str) -> dict:
 		try:
-			response = await self.http.get(url, timeout=METADATA_TIMEOUT, follow_redirects=False)
+			response = await bounded_response(
+				self.http, "GET", url, METADATA_MAX_BYTES, timeout=METADATA_TIMEOUT
+			)
 		except httpx.HTTPError as error:
 			raise InvalidClient from error
-		if response.status_code != 200 or len(response.content) > METADATA_MAX_BYTES:
+		if response.status_code != 200:
 			raise InvalidClient
 		try:
 			return response.json()
-		except ValueError as error:
+		except (ValueError, RecursionError) as error:
 			raise InvalidClient from error
 
 

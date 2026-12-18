@@ -3,9 +3,10 @@ import ipaddress
 import re
 import socket
 from collections.abc import Awaitable, Callable
-from urllib.parse import urlsplit
 
 import httpx
+
+from mcp_gateway.limits import MAX_OAUTH, MAX_RESPONSE, bounded_response
 
 AUTHORIZE_PATH = "/api/method/frappe.integrations.oauth2.authorize"
 TOKEN_PATH = "/api/method/frappe.integrations.oauth2.get_token"
@@ -23,19 +24,20 @@ class InvalidSite(Exception):
 def normalize_site(value: str) -> str:
 	"""A bare host, from the address a site sent back."""
 	value = value.strip().lower().removeprefix("https://").rstrip("/")
-	parts = urlsplit(f"https://{value}")
-	host = parts.hostname or ""
-	if parts.username or parts.password or parts.port or parts.path or parts.query or parts.fragment:
+	if (
+		len(value) > 253
+		or not HOST_PATTERN.fullmatch(value)
+		or any(len(label) > 63 for label in value.split("."))
+	):
 		raise InvalidSite
-	if not HOST_PATTERN.fullmatch(host):
-		raise InvalidSite
-	return host
+	return value
 
 
 async def resolve_host(host: str) -> list[str]:
 	try:
-		infos = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-	except socket.gaierror as error:
+		async with asyncio.timeout(5):
+			infos = await asyncio.get_running_loop().getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+	except (socket.gaierror, TimeoutError, UnicodeError) as error:
 		raise InvalidSite from error
 	return [info[4][0] for info in infos]
 
@@ -55,8 +57,14 @@ async def post_to_site(
 	address = (await ensure_public(host, resolver))[0]
 	netloc = f"[{address}]" if ":" in address else address
 	headers = kwargs.pop("headers", {}) | {"Host": host}
-	return await http.post(
-		f"https://{netloc}{path}", headers=headers, extensions={"sni_hostname": host}, **kwargs
+	return await bounded_response(
+		http,
+		"POST",
+		f"https://{netloc}{path}",
+		MAX_RESPONSE if path == MCP_PATH else MAX_OAUTH,
+		headers=headers,
+		extensions={"sni_hostname": host},
+		**kwargs,
 	)
 
 
@@ -69,7 +77,7 @@ def outbound_client(timeout: float, transport: httpx.AsyncBaseTransport | None =
 
 	no_cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
 	transport = transport or httpx.AsyncHTTPTransport(
-		limits=httpx.Limits(max_keepalive_connections=0), trust_env=False
+		limits=httpx.Limits(max_connections=32, max_keepalive_connections=0), trust_env=False
 	)
 	return httpx.AsyncClient(
 		timeout=timeout, follow_redirects=False, cookies=no_cookies, transport=transport, trust_env=False
