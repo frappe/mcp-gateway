@@ -410,3 +410,33 @@ def test_callback_before_site_selection_is_rejected(client):
 def test_invalid_pkce_syntax_is_rejected(client):
 	params = authorize_params(registered(client), code_challenge="short")
 	assert query(client.get("/authorize", params=params))["error"] == "invalid_request"
+
+
+@pytest.mark.parametrize("kind", ["access_token", "refresh_token"])
+@pytest.mark.parametrize("upstream", [200, 503])
+def test_disconnect_blocks_the_entire_grant_even_on_site_failure(client, site, kind, upstream):
+	client_id, code = sign_in(client)
+	first = exchange(client, client_id, code).json()
+	form = {"grant_type": "refresh_token", "client_id": client_id, "refresh_token": first["refresh_token"]}
+	second = client.post("/token", data=form).json()
+	site.revoke_status = upstream
+	assert client.post("/revoke", data={"token": first[kind]}).status_code == upstream
+	before = len(site.requests)
+	for tokens in (first, second):
+		headers = {"Authorization": "Bearer " + tokens["access_token"]}
+		assert client.post("/crm/mcp", json={}, headers=headers).status_code == 401
+		form["refresh_token"] = tokens["refresh_token"]
+		assert client.post("/token", data=form).json() == {"error": "invalid_grant"}
+	assert len(site.requests) == before
+
+
+def test_legacy_refresh_upgrades_without_reconnecting(client):
+	claims = {"app": "crm", "resource": RESOURCE, "site": SITE, "scope": "crm", "client_id": "c"}
+	legacy = client.app.state.sealer.seal("refresh", claims | {"srt": "site-refresh-1"}, 60)
+	form = {"grant_type": "refresh_token", "client_id": "c", "refresh_token": legacy}
+	tokens = client.post("/token", data=form).json()
+	access = client.app.state.sealer.open("access", tokens["access_token"])
+	assert access["grant"] == client.app.state.sealer.open("refresh", tokens["refresh_token"])["grant"]
+	assert client.post("/revoke", data={"token": legacy}).status_code == 200
+	form["refresh_token"] = tokens["refresh_token"]
+	assert client.post("/token", data=form).status_code == 400

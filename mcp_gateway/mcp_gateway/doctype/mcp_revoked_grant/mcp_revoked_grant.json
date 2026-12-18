@@ -1,0 +1,17 @@
+{
+ "doctype": "DocType",
+ "name": "MCP Revoked Grant",
+ "module": "MCP Gateway",
+ "engine": "InnoDB",
+ "field_order": ["expires_at"],
+ "fields": [
+  {
+   "fieldname": "expires_at",
+   "fieldtype": "Int",
+   "label": "Expiry timestamp",
+   "reqd": 1,
+   "search_index": 1
+  }
+ ],
+ "permissions": []
+}

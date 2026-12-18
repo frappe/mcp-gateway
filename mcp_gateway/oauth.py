@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from mcp_gateway.apps import APPS, App
 from mcp_gateway.clients import Client, InvalidClient, is_loopback, register
+from mcp_gateway.grants import grant_id
 from mcp_gateway.metadata import resource_url
 from mcp_gateway.pages import Consent, consent_page, error_page
 from mcp_gateway.sites import (
@@ -354,9 +355,15 @@ async def refresh(request: Request, form) -> dict:
 		raise OAuthError("invalid_target")
 	if set(str(form.get("scope", claims["scope"])).split()) != set(claims["scope"].split()):
 		raise OAuthError("invalid_scope")
+	claims["grant"] = grant_id(claims)
+	if not await request.app.state.grants.valid(claims["grant"]):
+		raise OAuthError("invalid_grant")
 	site_client_id = APPS[claims["app"]].site_client_id
 	data = {"grant_type": "refresh_token", "refresh_token": claims["srt"], "client_id": site_client_id}
-	return issue(request, claims, await site_token(request, claims["site"], data))
+	tokens = await site_token(request, claims["site"], data)
+	if not await request.app.state.grants.valid(claims["grant"]):
+		raise OAuthError("invalid_grant")
+	return issue(request, claims, tokens)
 
 
 def open_sealed(request: Request, purpose: str, value) -> dict:
@@ -404,6 +411,7 @@ def issue(request: Request, claims: dict, site_tokens: dict) -> dict:
 	sealer = request.app.state.sealer
 	ttl = access_lifetime(site_tokens)
 	carried = {key: claims[key] for key in TOKEN_FIELDS}
+	carried["grant"] = claims.get("grant") or secrets.token_urlsafe(32)
 	access = carried | {"aud": claims["resource"], "st": site_tokens["access_token"]}
 	tokens = {
 		"access_token": sealer.seal("access", access, ttl),
@@ -427,6 +435,7 @@ async def revoke(request: Request) -> Response:
 			claims = request.app.state.sealer.open(purpose, value)
 		except InvalidToken:
 			continue
+		await request.app.state.grants.revoke(grant_id(claims))
 		if not await revoke_on_site(request, claims, claims[field], hint):
 			return JSONResponse({"error": "temporarily_unavailable"}, 503, headers=NO_STORE)
 		break

@@ -11,6 +11,7 @@ from starlette.routing import Route
 from mcp_gateway.apps import APPS, App
 from mcp_gateway.clients import ClientResolver, is_loopback
 from mcp_gateway.config import Settings, load_settings
+from mcp_gateway.grants import GrantStoreUnavailable, LocalGrants, grant_id
 from mcp_gateway.mcp import SiteRejectedToken, handle
 from mcp_gateway.metadata import (
 	app_origin,
@@ -35,13 +36,18 @@ def create_app(
 ) -> Starlette:
 	"""`http` and `resolver` reach the network: tests pass fakes."""
 	settings = settings or load_settings()
-	app = Starlette(routes=routes())
+	app = Starlette(routes=routes(), exception_handlers={GrantStoreUnavailable: unavailable})
+	app.state.grants = LocalGrants()
 	app.state.settings = settings
 	app.state.sealer = Sealer(settings.keys, settings.current_key)
 	app.state.http = http or outbound_client(SITE_TIMEOUT)
 	app.state.resolver = resolver or resolve_host
 	app.state.clients = ClientResolver(app.state.sealer, app.state.http, settings.cimd_hosts)
 	return app
+
+
+async def unavailable(request, error):
+	return JSONResponse({"error": "temporarily_unavailable"}, 503, headers={"Cache-Control": "no-store"})
 
 
 def routes() -> list[Route]:
@@ -118,7 +124,7 @@ async def mcp(request: Request) -> Response:
 	if request.method == "GET":
 		return Response(status_code=405, headers={"Allow": "POST"})
 	try:
-		return await handle(request, app, access_claims(request, app))
+		return await handle(request, app, await access_claims(request, app))
 	except InvalidToken, SiteRejectedToken:
 		return unauthorized(request, app)
 
@@ -138,13 +144,15 @@ def trusted_origin(request: Request, app: App) -> bool:
 	return origin in {"https://chatgpt.com", "https://claude.ai"}
 
 
-def access_claims(request: Request, app: App) -> dict:
+async def access_claims(request: Request, app: App) -> dict:
 	"""The access token's claims, if it is ours, current, and made for this app's endpoint."""
 	scheme, _, token = request.headers.get("authorization", "").partition(" ")
 	if scheme.lower() != "bearer" or not token:
 		raise InvalidToken
 	claims = request.app.state.sealer.open("access", token.strip())
-	if claims.get("aud") != resource_url(request.app.state.settings, app):
+	if claims.get("app") != app.slug or claims.get("aud") != resource_url(request.app.state.settings, app):
+		raise InvalidToken
+	if not await request.app.state.grants.valid(grant_id(claims)):
 		raise InvalidToken
 	return claims
 

@@ -21,3 +21,5 @@ override_whitelisted_methods = {
 	"frappe.integrations.oauth2.revoke_token": "mcp_gateway.frappe_bridge.revoke_token",
 	"frappe.integrations.oauth2.register_client": "mcp_gateway.frappe_bridge.register_client",
 }
+
+scheduler_events = {"daily": ["mcp_gateway.grants.prune_revocations"]}

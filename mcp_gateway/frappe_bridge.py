@@ -7,6 +7,7 @@ from a2wsgi import ASGIMiddleware
 from werkzeug.exceptions import HTTPException
 from werkzeug.wrappers import Response
 
+from mcp_gateway.grants import SiteGrants
 from mcp_gateway.routing import OAUTH_OVERRIDES, is_app_path, is_gateway_path, settings_from_site_config
 
 SERVICE_USER = "mcp-gateway@service.example"
@@ -23,7 +24,9 @@ def gateway() -> ASGIMiddleware:
 	if not cached or cached[0] != config:
 		from mcp_gateway.app import create_app
 
-		app = ASGIMiddleware(create_app(settings_from_site_config(frappe.conf, site_url())))
+		gateway_app = create_app(settings_from_site_config(frappe.conf, site_url()))
+		gateway_app.state.grants = SiteGrants(site)
+		app = ASGIMiddleware(gateway_app)
 		cached = _apps[site] = (config, app)
 	return cached[1]
 
