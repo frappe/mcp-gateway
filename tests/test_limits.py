@@ -80,14 +80,14 @@ def test_large_timeline_is_returned_without_silent_row_loss():
 	assert result["structuredContent"]["rows"] == rows
 
 
-def test_site_error_returns_guidance_without_sensitive_details():
+def test_site_error_passes_the_sites_message_as_plain_text():
 	site = FakeSiteMcp()
 	error = {
-		"error": {"message": "Mandatory fields missing for secret@example.com"},
+		"error": {"message": "<b>Lead Status</b> Qualified is not valid"},
 		"jsonrpc": "2.0",
 		"id": 1,
 	}
 	site.reply = lambda body: httpx.Response(200, json=error)
 	result = call(make_client(site), "list_records", {"doctype": "CRM Deal"})
-	assert "get_record_fields" in result["content"][0]["text"]
-	assert "secret" not in str(result)
+	assert result["isError"]
+	assert result["content"][0]["text"] == "Lead Status Qualified is not valid"
