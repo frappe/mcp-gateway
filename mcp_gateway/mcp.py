@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse, Response
 from mcp_gateway import __version__
 from mcp_gateway.apps import App
 from mcp_gateway.limits import LimitExceeded
-from mcp_gateway.responses import clean
+from mcp_gateway.responses import clean, plain_text
 from mcp_gateway.sites import MCP_PATH, InvalidSite, post_to_site
 from mcp_gateway.tools import Tool
 
@@ -236,23 +236,14 @@ async def forward(request: Request, claims: dict, site_tool: str, arguments: dic
 
 
 def site_error(body: dict) -> str:
-	"""Translate known Frappe errors without echoing arbitrary site text or credentials."""
+	"""The site's own message, as plain text, so the AI app can correct its call."""
 	error = body.get("error") or {}
 	result = body.get("result") or {}
 	content = result.get("content") if isinstance(result, dict) else None
 	message = error.get("message") if isinstance(error, dict) else None
 	if isinstance(content, list) and content and isinstance(content[0], dict):
 		message = content[0].get("text")
-	text = str(message).lower()
-	if "not permitted" in text or "permission" in text:
-		return "Not permitted"
-	if "mandatory" in text or "required" in text or "missing value" in text:
-		return "A required field is missing. Check get_record_fields for required fields."
-	if "duplicate" in text or "already exists" in text:
-		return "A record already exists. Search for it before retrying."
-	if "invalid" in text or "could not find" in text:
-		return "Check field types, available options and linked record IDs before retrying."
-	return "The site refused this request. Check your permissions and input."
+	return plain_text(str(message)) if message else "The site refused this request."
 
 
 def site_result(response: httpx.Response) -> dict:
