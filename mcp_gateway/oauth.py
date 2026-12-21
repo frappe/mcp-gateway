@@ -263,8 +263,6 @@ def central_site(request: Request, return_nonce: str) -> str:
 		expected = hmac.new(settings.central_secret.encode(), message, hashlib.sha256).hexdigest()
 		if not matches(request.query_params.get("site_signature", ""), expected):
 			raise InvalidSite
-	elif settings.is_secure:
-		raise InvalidSite
 	return site
 
 
