@@ -23,7 +23,7 @@
         "capabilities": [
           "Search and count leads, deals, contacts and organizations",
           "Read a lead's or deal's timeline",
-          "Create and update leads, deals, notes and tasks",
+          "Create and update leads, deals, contacts, organizations, notes, tasks and call logs",
           "Convert a lead into a deal"
         ],
         "defaultPrompt": [
@@ -93,7 +93,7 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "Initial release: sign in with Frappe Cloud, then search, read, create and update leads, deals, contacts, notes and tasks in Frappe CRM."
+        "release_notes": "Initial release: sign in with Frappe Cloud, then search, read, create and update leads, deals, contacts, organizations, notes, tasks and call logs in Frappe CRM."
       }
     }
   }
