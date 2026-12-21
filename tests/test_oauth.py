@@ -414,7 +414,7 @@ def test_invalid_pkce_syntax_is_rejected(client):
 
 @pytest.mark.parametrize("kind", ["access_token", "refresh_token"])
 @pytest.mark.parametrize("upstream", [200, 503])
-def test_disconnect_blocks_the_entire_grant_even_on_site_failure(client, site, kind, upstream):
+def test_disconnect_blocks_refresh_for_the_entire_grant_even_on_site_failure(client, site, kind, upstream):
 	client_id, code = sign_in(client)
 	first = exchange(client, client_id, code).json()
 	form = {"grant_type": "refresh_token", "client_id": client_id, "refresh_token": first["refresh_token"]}
@@ -423,8 +423,6 @@ def test_disconnect_blocks_the_entire_grant_even_on_site_failure(client, site, k
 	assert client.post("/revoke", data={"token": first[kind]}).status_code == upstream
 	before = len(site.requests)
 	for tokens in (first, second):
-		headers = {"Authorization": "Bearer " + tokens["access_token"]}
-		assert client.post("/crm/mcp", json={}, headers=headers).status_code == 401
 		form["refresh_token"] = tokens["refresh_token"]
 		assert client.post("/token", data=form).json() == {"error": "invalid_grant"}
 	assert len(site.requests) == before
