@@ -55,11 +55,11 @@ def test_bad_frappe_cloud_settings_are_refused(extra):
 		)
 
 
-def test_frappe_cloud_needs_its_secret_off_local_dev():
+def test_frappe_cloud_works_with_or_without_its_secret():
 	keys = f"k1:{key(b'a')}"
 	central = {"GATEWAY_CENTRAL_URL": "https://cloud.example.com"}
 	live = {"GATEWAY_ISSUER": "https://gateway.example.com", "GATEWAY_KEYS": keys} | central
-	assert not load_settings(live).central_ready
+	assert load_settings(live).central_ready
 	assert load_settings(live | {"GATEWAY_CENTRAL_SECRET": "s" * 32}).central_ready
 	assert load_settings(
 		{"GATEWAY_ISSUER": "http://mcpgw.localhost:8002", "GATEWAY_KEYS": keys} | central
@@ -83,7 +83,7 @@ def test_mixed_case_https_needs_secure_cookies_and_signatures():
 		}
 	)
 	assert settings.issuer == "https://gateway.example.com"
-	assert settings.is_secure and not settings.central_ready
+	assert settings.is_secure and settings.central_ready
 
 
 def test_repeated_app_hosts_are_refused():

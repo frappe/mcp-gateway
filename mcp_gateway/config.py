@@ -32,8 +32,8 @@ class Settings:
 
 	@property
 	def central_ready(self) -> bool:
-		"""Frappe Cloud is set up, and off local dev it signs the site it sends back."""
-		return bool(self.central_url and (self.central_secret or not self.is_secure))
+		"""Frappe Cloud is set up. Its signature is checked only when `central_secret` is set."""
+		return bool(self.central_url)
 
 
 def load_settings(env: Mapping[str, str] = os.environ) -> Settings:
