@@ -1,6 +1,7 @@
 import secrets
 from dataclasses import dataclass
 from html import escape
+from urllib.parse import quote
 
 from starlette.responses import HTMLResponse
 
@@ -130,18 +131,23 @@ class Consent:
 	privacy_url: str | None = None
 
 
-def page(title: str, body: str, status: int = 200) -> HTMLResponse:
+def page(title: str, body: str, status: int = 200, app: App | None = None) -> HTMLResponse:
 	nonce = secrets.token_urlsafe(16)
-	csp = f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; frame-ancestors 'none'; base-uri 'none'"
+	csp = f"default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; frame-ancestors 'none'; base-uri 'none'"
+	icon = f"<link rel='icon' type='image/svg+xml' href='{icon_url(app)}'>" if app and app.logo_svg else ""
 	headers = {"Content-Security-Policy": csp, "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer"}
 	html = (
 		"<!doctype html><html lang='en'><head><meta charset='utf-8'>"
 		"<meta name='viewport' content='width=device-width,initial-scale=1'>"
-		f"<title>{escape(title)}</title><style>{TOKENS}{STYLE}</style></head>"
+		f"<title>{escape(title)}</title>{icon}<style>{TOKENS}{STYLE}</style></head>"
 		f"<body><div class='page'>{BACKDROP}<div class='progress'></div><main class='inner'>{body}</main></div>"
 		f"<script nonce='{nonce}'>{SCRIPT}</script></body></html>"
 	)
 	return HTMLResponse(html, status_code=status, headers=headers | {"Cache-Control": "no-store"})
+
+
+def icon_url(app: App) -> str:
+	return "data:image/svg+xml," + quote(app.logo_svg, safe="")
 
 
 def error_page(message: str, status: int = 400, app: App | None = None) -> HTMLResponse:
@@ -150,7 +156,7 @@ def error_page(message: str, status: int = 400, app: App | None = None) -> HTMLR
 	)
 	body = f"""{mark}<h1>Can't connect</h1><p class='lead'>{escape(message)}</p>
 <div class='fine'>Close this tab and connect again from your AI app.</div>"""
-	return page("Can't connect", body, status)
+	return page("Can't connect", body, status, app)
 
 
 def consent_page(consent: Consent) -> HTMLResponse:
@@ -163,7 +169,7 @@ def consent_page(consent: Consent) -> HTMLResponse:
 {sign_in(consent)}
 <p class='access'>{escape(consent.app.access.format(client=consent.client_name))}</p>
 {footer(consent)}</div>"""
-	return page(f"Connect {consent.client_name}", body)
+	return page(f"Connect {consent.client_name}", body, app=consent.app)
 
 
 def marks(consent: Consent) -> str:
