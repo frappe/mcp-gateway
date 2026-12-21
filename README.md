@@ -51,7 +51,7 @@ On a Frappe site, set these in site config as `mcp_gateway_*` in lower case, suc
 | `GATEWAY_KEYS` | Yes | `kid:key,kid:key`, newest first. Each key is 32 random bytes, base64url. Keep the previous key while its tokens are alive. |
 | `GATEWAY_CIMD_HOSTS` | No | Hosts allowed to identify a client by metadata document URL. Default `chatgpt.com,claude.ai`. |
 | `GATEWAY_CENTRAL_URL` | Yes | Frappe Cloud dashboard https origin, such as `https://dashboard.frappe.io`. "Continue with Frappe Cloud" opens `/dashboard/onboarding/site` to pick or create a site and returns to `/connect/return` with it. `utm_source` is `claude`, `chatgpt` or `mcp`. |
-| `GATEWAY_CENTRAL_SECRET` | Recommended | At least 32 characters, shared with Frappe Cloud, set there as `connector_secret`. When set, Frappe Cloud signs the site it returns, and the gateway refuses a site whose signature does not match. Without it, the browser-bound return check still applies. Set it on Frappe Cloud first. |
+| `GATEWAY_CENTRAL_SECRET` | Recommended | At least 32 characters, shared with Frappe Cloud, set there as `connector_secret`. When set, Frappe Cloud signs the site it returns, and the gateway refuses a site whose signature does not match. Set it on Frappe Cloud first. |
 | `GATEWAY_OPENAI_CHALLENGE` | No | Token served at `/.well-known/openai-apps-challenge` on any host without its own token |
 | `GATEWAY_APP_ORIGINS` | No | `crm=https://crm.mcp.example.com,...`: an app's own host. Its MCP endpoint and resource metadata move there; sign in stays on the issuer. |
 | `GATEWAY_OPENAI_CHALLENGES` | No | `crm=<token>,...`: the OpenAI verification token each app's host serves |
