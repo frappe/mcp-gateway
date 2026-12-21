@@ -48,7 +48,9 @@ CRM = App(
 	instructions=CRM_INSTRUCTIONS,
 	logo_svg=CRM_LOGO,
 	access=(
-		"{client} will find, read, create and update leads, deals, contacts, notes and tasks as you. It can't delete records or see anything your role doesn't allow."
+		"{client} will find, read, create and update leads, deals, contacts, organizations, notes, tasks and call logs as you. "
+		"If your role allows, it can also change CRM settings such as statuses, sources and territories. "
+		"It can't delete records or see anything your role doesn't allow."
 	),
 	central_product="crm",
 )
