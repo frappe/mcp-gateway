@@ -24,7 +24,7 @@ How it fits into Frappe:
 
 ## Security and rollout
 
-- Deploy on a dedicated site. Configure a canonical HTTPS issuer, the HTTPS dashboard URL, and a random signing secret of at least 32 characters matching Central. Assign a distinct hostname to each app. Use separate encryption keys for each environment.
+- Deploy on a dedicated site. Configure a canonical HTTPS issuer and the HTTPS dashboard URL. A signing secret of at least 32 characters matching Central is recommended. Assign a distinct hostname to each app. Use separate encryption keys for each environment.
 - Run the gateway site migration before switching traffic. It creates the MCP Revoked Grant table, which refresh and disconnect need. Keep the same issuer, resource URLs and encryption keys to preserve existing connections.
 - Old tokens remain valid until expiry. A successful refresh upgrades the connection automatically. Pre-upgrade access and refresh tokens have separate identifiers, so paired revocation for those tokens still depends on the site. New token families share a single ID across rotations.
 - Disconnect revokes the token on the site, which rejects it on every call, and stores the grant's identifier and expiry. Refresh checks that list, so a grant whose site revoke failed stops at its next refresh, within an hour. Tool calls never query the database. Database failures on refresh or disconnect return 503; retry a 503 to confirm upstream revocation. Daily cleanup removes revocations after 91 days. Standalone development keeps revocations in process memory, so use an ephemeral key for each run.
@@ -51,7 +51,7 @@ On a Frappe site, set these in site config as `mcp_gateway_*` in lower case, suc
 | `GATEWAY_KEYS` | Yes | `kid:key,kid:key`, newest first. Each key is 32 random bytes, base64url. Keep the previous key while its tokens are alive. |
 | `GATEWAY_CIMD_HOSTS` | No | Hosts allowed to identify a client by metadata document URL. Default `chatgpt.com,claude.ai`. |
 | `GATEWAY_CENTRAL_URL` | Yes | Frappe Cloud dashboard https origin, such as `https://dashboard.frappe.io`. "Continue with Frappe Cloud" opens `/dashboard/onboarding/site` to pick or create a site and returns to `/connect/return` with it. `utm_source` is `claude`, `chatgpt` or `mcp`. |
-| `GATEWAY_CENTRAL_SECRET` | Yes | At least 32 characters, shared with Frappe Cloud, set there as `connector_secret`. Frappe Cloud signs the site it returns, and the gateway refuses a site whose signature does not match. Without it, sign in is off except on a local `http://*.localhost` gateway. |
+| `GATEWAY_CENTRAL_SECRET` | Recommended | At least 32 characters, shared with Frappe Cloud, set there as `connector_secret`. When set, Frappe Cloud signs the site it returns, and the gateway refuses a site whose signature does not match. Without it, the browser-bound return check still applies. Set it on Frappe Cloud first. |
 | `GATEWAY_OPENAI_CHALLENGE` | No | Token served at `/.well-known/openai-apps-challenge` on any host without its own token |
 | `GATEWAY_APP_ORIGINS` | No | `crm=https://crm.mcp.example.com,...`: an app's own host. Its MCP endpoint and resource metadata move there; sign in stays on the issuer. |
 | `GATEWAY_OPENAI_CHALLENGES` | No | `crm=<token>,...`: the OpenAI verification token each app's host serves |
