@@ -444,3 +444,9 @@ def test_one_ai_app_address_can_register_many_users(client):
 	for _ in range(200):
 		response = client.post("/register", json={"client_name": "Claude", "redirect_uris": [REDIRECT]})
 		assert response.status_code == 201
+
+
+def test_the_consent_page_shows_the_apps_icon(client):
+	page = client.get("/authorize", params=authorize_params(registered(client)))
+	assert "<link rel='icon' type='image/svg+xml' href='data:image/svg+xml,%3Csvg" in page.text
+	assert "img-src data:" in page.headers["content-security-policy"]
