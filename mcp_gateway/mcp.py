@@ -29,7 +29,8 @@ HEADER_MISMATCH = -32020
 UNSUPPORTED_VERSION = -32022
 CACHE = {"ttlMs": 3600000, "cacheScope": "private"}
 SITE_TOOL_TIMEOUT = 30
-SITE_UNREACHABLE = "The site did not confirm the result. Check for saved changes before retrying."
+SITE_UNREACHABLE = "Your site could not be reached. Try again in a minute."
+SITE_UNCONFIRMED = "The site did not confirm the result. Check for saved changes before retrying."
 MCP_OFF = (
 	"AI access is turned off on your site. A System Manager can turn it on in System Settings, AI Agents."
 )
@@ -228,8 +229,10 @@ async def forward(request: Request, claims: dict, site_tool: str, arguments: dic
 		return error_result(
 			"Site response exceeded the limit. Request fewer fields or rows. Check writes before retrying."
 		)
-	except InvalidSite, httpx.HTTPError:
+	except InvalidSite, httpx.ConnectError, httpx.ConnectTimeout:
 		return error_result(SITE_UNREACHABLE)
+	except httpx.HTTPError:
+		return error_result(SITE_UNCONFIRMED)
 	if response.status_code == 401:
 		raise SiteRejectedToken
 	return site_result(response)
@@ -247,19 +250,18 @@ def site_error(body: dict) -> str:
 
 
 def site_result(response: httpx.Response) -> dict:
-	if not response.is_success:
-		return error_result(MCP_OFF if response.status_code == 404 else SITE_UNREACHABLE)
+	"""Frappe answers some errors with a non-2xx status and a JSON-RPC body, so read the body first."""
 	try:
 		body = checked_json(response.content)
 	except ValueError, RecursionError:
-		return error_result(SITE_UNREACHABLE)
-	if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or body.get("id") != 1:
-		return error_result(SITE_UNREACHABLE)
+		body = None
+	if not isinstance(body, dict) or body.get("jsonrpc") != "2.0":
+		return error_result(MCP_OFF if response.status_code == 404 else SITE_UNCONFIRMED)
 	result = body.get("result")
 	if "error" in body or (isinstance(result, dict) and result.get("isError")):
 		return error_result(site_error(body))
-	if not isinstance(result, dict):
-		return error_result(SITE_UNREACHABLE)
+	if not response.is_success or body.get("id") != 1 or not isinstance(result, dict):
+		return error_result(SITE_UNCONFIRMED)
 	structured = result.get("structuredContent")
 	if not isinstance(structured, dict):
 		return error_result("The site did not confirm the result. Check your site before retrying.")
