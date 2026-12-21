@@ -58,9 +58,11 @@ def test_consent_needs_frappe_cloud_set_up():
 	assert other.get("/authorize", params=authorize_params(registered(other))).status_code == 503
 
 
-def test_consent_needs_the_frappe_cloud_secret():
+def test_an_unsigned_site_continues_without_the_frappe_cloud_secret():
 	other = make_client(central_secret=None)
-	assert other.get("/authorize", params=authorize_params(registered(other))).status_code == 503
+	return_to = query(to_frappe_cloud(other))["return_to"]
+	location = urlsplit(other.get(f"{return_to}&site={SITE}").headers["location"])
+	assert (location.hostname, location.path) == (SITE, AUTHORIZE_PATH)
 
 
 def test_frappe_cloud_sign_in_carries_the_way_back(client):
