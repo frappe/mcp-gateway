@@ -1,6 +1,6 @@
 ---
 name: frappe-crm
-description: Work in the user's Frappe CRM through the Frappe CRM connector. Use when the user asks about their leads, deals, contacts, organizations, notes, tasks or call logs, or wants to find, create, update or convert any of them. Do not use for email, calendars or CRMs other than Frappe CRM.
+description: Work in the user's Frappe CRM through the Frappe CRM connector. Use when the user asks about their leads, deals, contacts, organizations, notes, tasks or call logs, or wants to find, create, update or convert any of them, or change CRM settings such as statuses, sources and territories that their role allows. Do not use for email, calendars or CRMs other than Frappe CRM.
 ---
 
 # Working in Frappe CRM
@@ -35,6 +35,7 @@ Use `add_comment` for a quick comment on the record's timeline. Use a note for a
 ## Changing records
 
 - Ask the user before `update_record`, and say which fields change from what to what. The old value is not kept.
+- To link a contact to a deal, use `add_deal_contact` with the deal and the contact's name. Find or create the contact first.
 - `convert_lead_to_deal` returns the existing deal if the lead was already converted. Report that instead of trying again.
 - Dates are in the site's time zone. Write dates as `YYYY-MM-DD` and date-times as `YYYY-MM-DD HH:MM:SS`.
 - People fields such as `deal_owner` and `assigned_to` take the user's email.
