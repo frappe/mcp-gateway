@@ -11,6 +11,8 @@ from starlette.routing import Route
 from mcp_gateway.apps import APPS, App
 from mcp_gateway.clients import ClientResolver, is_loopback
 from mcp_gateway.config import Settings, load_settings
+from mcp_gateway.grants import GrantStoreUnavailable, LocalGrants, grant_id
+from mcp_gateway.limits import RateLimits, RequestLimits, rate_limited
 from mcp_gateway.mcp import SiteRejectedToken, handle
 from mcp_gateway.metadata import (
 	app_origin,
@@ -35,13 +37,20 @@ def create_app(
 ) -> Starlette:
 	"""`http` and `resolver` reach the network: tests pass fakes."""
 	settings = settings or load_settings()
-	app = Starlette(routes=routes())
+	app = Starlette(routes=routes(), exception_handlers={GrantStoreUnavailable: unavailable})
+	app.add_middleware(RequestLimits)
+	app.state.rates = RateLimits()
+	app.state.grants = LocalGrants()
 	app.state.settings = settings
 	app.state.sealer = Sealer(settings.keys, settings.current_key)
 	app.state.http = http or outbound_client(SITE_TIMEOUT)
 	app.state.resolver = resolver or resolve_host
 	app.state.clients = ClientResolver(app.state.sealer, app.state.http, settings.cimd_hosts)
 	return app
+
+
+async def unavailable(request, error):
+	return JSONResponse({"error": "temporarily_unavailable"}, 503, headers={"Cache-Control": "no-store"})
 
 
 def routes() -> list[Route]:
@@ -118,7 +127,10 @@ async def mcp(request: Request) -> Response:
 	if request.method == "GET":
 		return Response(status_code=405, headers={"Allow": "POST"})
 	try:
-		return await handle(request, app, access_claims(request, app))
+		claims = access_claims(request, app)
+		if not request.app.state.rates.allowed(grant_id(claims), "mcp"):
+			return rate_limited()
+		return await handle(request, app, claims)
 	except InvalidToken, SiteRejectedToken:
 		return unauthorized(request, app)
 
@@ -129,23 +141,23 @@ def trusted_origin(request: Request, app: App) -> bool:
 	if origin is None:
 		return True
 	settings = request.app.state.settings
-	parts = urlsplit(origin)
-	if is_loopback(origin) or origin in (settings.issuer, app_origin(settings, app)):
+	if len(request.headers.getlist("origin")) != 1:
+		return False
+	if origin in (settings.issuer, app_origin(settings, app)):
 		return True
-	return (
-		parts.scheme == "https"
-		and parts.hostname in settings.cimd_hosts
-		and origin == f"https://{parts.hostname}"
-	)
+	if is_loopback(origin) and not urlsplit(origin).path:
+		return True
+	return origin in {"https://chatgpt.com", "https://claude.ai"}
 
 
 def access_claims(request: Request, app: App) -> dict:
-	"""The access token's claims, if it is ours, current, and made for this app's endpoint."""
+	"""The access token's claims, if it is ours, current, and made for this app's endpoint. Disconnects are
+	checked at refresh, not here: the site rejects a revoked token on every call."""
 	scheme, _, token = request.headers.get("authorization", "").partition(" ")
 	if scheme.lower() != "bearer" or not token:
 		raise InvalidToken
 	claims = request.app.state.sealer.open("access", token.strip())
-	if claims.get("aud") != resource_url(request.app.state.settings, app):
+	if claims.get("app") != app.slug or claims.get("aud") != resource_url(request.app.state.settings, app):
 		raise InvalidToken
 	return claims
 

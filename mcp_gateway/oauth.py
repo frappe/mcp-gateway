@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import hmac
+import re
 import secrets
 from urllib.parse import urlencode, urlsplit
 
@@ -10,6 +11,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 
 from mcp_gateway.apps import APPS, App
 from mcp_gateway.clients import Client, InvalidClient, is_loopback, register
+from mcp_gateway.grants import grant_id
 from mcp_gateway.metadata import resource_url
 from mcp_gateway.pages import Consent, consent_page, error_page
 from mcp_gateway.sites import (
@@ -52,6 +54,10 @@ class OAuthError(Exception):
 		self.status = status
 
 
+def matches(value: str, expected: str) -> bool:
+	return value.isascii() and hmac.compare_digest(value, expected)
+
+
 def pkce_challenge(verifier: str) -> str:
 	digest = hashlib.sha256(verifier.encode()).digest()
 	return base64.urlsafe_b64encode(digest).decode().rstrip("=")
@@ -91,7 +97,7 @@ async def register_client(request: Request) -> Response:
 	"""Dynamic client registration that saves nothing."""
 	try:
 		registration = register(request.app.state.sealer, await request.json())
-	except ValueError, AttributeError, InvalidClient:
+	except ValueError, AttributeError, InvalidClient, RecursionError:
 		return JSONResponse({"error": "invalid_redirect_uri"}, 400, headers=NO_STORE)
 	return JSONResponse(registration, 201, headers=NO_STORE)
 
@@ -101,6 +107,8 @@ async def authorize(request: Request) -> Response:
 	if request.method == "POST":
 		return await approve(request)
 	params = request.query_params
+	if len(params.multi_items()) != len(params):
+		return error_page("Repeated authorization parameter.")
 	try:
 		client = await request.app.state.clients.resolve(params.get("client_id", ""))
 	except InvalidClient:
@@ -136,7 +144,9 @@ def requested_app(request: Request, params) -> tuple[App, str]:
 def check_code_request(params) -> None:
 	if params.get("response_type") != "code":
 		raise OAuthError("unsupported_response_type")
-	if params.get("code_challenge_method") != "S256" or not params.get("code_challenge"):
+	if params.get("code_challenge_method") != "S256" or not re.fullmatch(
+		r"[A-Za-z0-9_-]{43}", params.get("code_challenge", "")
+	):
 		raise OAuthError("invalid_request")
 
 
@@ -151,6 +161,7 @@ def show_consent(request: Request, client: Client, app: App, scope: str) -> Resp
 	}
 	consent = request.app.state.sealer.seal("consent", claims, CONSENT_TTL)
 	response = render_consent(request, claims, consent)
+	response.headers.update(NO_STORE)
 	set_cookie(request, response, "gw_consent", nonce, CONSENT_TTL)
 	return response
 
@@ -178,7 +189,7 @@ async def approve(request: Request) -> Response:
 		claims = request.app.state.sealer.open("consent", str(form.get("consent", "")))
 	except InvalidToken:
 		return error_page(EXPIRED)
-	if not hmac.compare_digest(request.cookies.get(cookie_name(request, "gw_consent"), ""), claims["nonce"]):
+	if not matches(request.cookies.get(cookie_name(request, "gw_consent"), ""), claims["nonce"]):
 		return error_page(EXPIRED)
 	if form.get("action") == "frappe_cloud" and request.app.state.settings.central_ready:
 		return to_frappe_cloud(request, claims)
@@ -228,7 +239,9 @@ async def connect_return(request: Request) -> Response:
 		flow = request.app.state.sealer.open("flow", request.cookies.get(cookie_name(request, "gw_flow"), ""))
 	except InvalidToken:
 		return error_page(EXPIRED)
-	if not hmac.compare_digest(request.query_params.get("flow", ""), flow.get("return_nonce", "")):
+	if not flow.get("return_nonce") or not matches(
+		request.query_params.get("flow", ""), flow["return_nonce"]
+	):
 		return error_page("This sign in did not match. Start again from your AI app.")
 	try:
 		host = await checked_site(request, central_site(request, flow["return_nonce"]))
@@ -248,7 +261,7 @@ def central_site(request: Request, return_nonce: str) -> str:
 	if settings.central_secret:
 		message = f"{return_url(settings, return_nonce)}\n{site}".encode()
 		expected = hmac.new(settings.central_secret.encode(), message, hashlib.sha256).hexdigest()
-		if not hmac.compare_digest(request.query_params.get("site_signature", ""), expected):
+		if not matches(request.query_params.get("site_signature", ""), expected):
 			raise InvalidSite
 	elif settings.is_secure:
 		raise InvalidSite
@@ -281,7 +294,7 @@ async def site_callback(request: Request) -> Response:
 		flow = request.app.state.sealer.open("flow", request.cookies.get(cookie_name(request, "gw_flow"), ""))
 	except InvalidToken:
 		return error_page(EXPIRED)
-	if not hmac.compare_digest(request.query_params.get("state", ""), flow["site_state"]):
+	if not flow.get("site_state") or not matches(request.query_params.get("state", ""), flow["site_state"]):
 		return error_page("This sign in did not match. Start again from your AI app.")
 	response = callback_redirect(request, flow)
 	clear_cookie(request, response, "gw_flow")
@@ -300,6 +313,8 @@ def callback_redirect(request: Request, flow: dict) -> Response:
 
 async def token(request: Request) -> Response:
 	form = await request.form()
+	if len(form.multi_items()) != len(form) or any(not isinstance(v, str) for v in form.values()):
+		return JSONResponse({"error": "invalid_request"}, 400, headers=NO_STORE)
 	grant = {"authorization_code": exchange_code, "refresh_token": refresh}.get(str(form.get("grant_type")))
 	try:
 		if not grant:
@@ -314,7 +329,10 @@ async def exchange_code(request: Request, form) -> dict:
 	given = (form.get("client_id"), form.get("redirect_uri"), form.get("resource") or claims["resource"])
 	if given != (claims["client_id"], claims["redirect_uri"], claims["resource"]):
 		raise OAuthError("invalid_grant")
-	if not hmac.compare_digest(pkce_challenge(str(form.get("code_verifier", ""))), claims["code_challenge"]):
+	verifier = str(form.get("code_verifier", ""))
+	if not re.fullmatch(r"[A-Za-z0-9._~-]{43,128}", verifier) or not matches(
+		pkce_challenge(verifier), claims["code_challenge"]
+	):
 		raise OAuthError("invalid_grant")
 	data = {
 		"grant_type": "authorization_code",
@@ -331,9 +349,21 @@ async def refresh(request: Request, form) -> dict:
 	claims = open_sealed(request, "refresh", form.get("refresh_token"))
 	if form.get("client_id") != claims["client_id"]:
 		raise OAuthError("invalid_grant")
+	if claims["resource"] != resource_url(request.app.state.settings, APPS[claims["app"]]):
+		raise OAuthError("invalid_grant")
+	if form.get("resource", claims["resource"]) != claims["resource"]:
+		raise OAuthError("invalid_target")
+	if set(str(form.get("scope", claims["scope"])).split()) != set(claims["scope"].split()):
+		raise OAuthError("invalid_scope")
+	claims["grant"] = grant_id(claims)
+	if not await request.app.state.grants.valid(claims["grant"]):
+		raise OAuthError("invalid_grant")
 	site_client_id = APPS[claims["app"]].site_client_id
 	data = {"grant_type": "refresh_token", "refresh_token": claims["srt"], "client_id": site_client_id}
-	return issue(request, claims, await site_token(request, claims["site"], data))
+	tokens = await site_token(request, claims["site"], data)
+	if not await request.app.state.grants.valid(claims["grant"]):
+		raise OAuthError("invalid_grant")
+	return issue(request, claims, tokens)
 
 
 def open_sealed(request: Request, purpose: str, value) -> dict:
@@ -354,18 +384,34 @@ async def site_token(request: Request, host: str, data: dict) -> dict:
 		raise OAuthError("temporarily_unavailable", 503)
 	try:
 		tokens = response.json() if response.status_code == 200 else {}
-	except ValueError:
+	except ValueError, RecursionError:
 		tokens = {}
 	if not isinstance(tokens, dict) or not tokens.get("access_token"):
 		raise OAuthError("invalid_grant")
 	return tokens
 
 
+def access_lifetime(tokens):
+	try:
+		ttl = int(tokens.get("expires_in", ACCESS_MAX_TTL))
+	except (TypeError, ValueError, OverflowError) as error:
+		raise OAuthError("invalid_grant") from error
+	if (
+		ttl <= 0
+		or not isinstance(tokens["access_token"], str)
+		or not re.fullmatch(r"[!-~]+", tokens["access_token"])
+		or not isinstance(tokens.get("refresh_token", ""), str)
+	):
+		raise OAuthError("invalid_grant")
+	return min(ttl, ACCESS_MAX_TTL)
+
+
 def issue(request: Request, claims: dict, site_tokens: dict) -> dict:
 	"""Lock the site's tokens inside this gateway's own tokens."""
 	sealer = request.app.state.sealer
-	ttl = min(int(site_tokens.get("expires_in") or ACCESS_MAX_TTL), ACCESS_MAX_TTL)
+	ttl = access_lifetime(site_tokens)
 	carried = {key: claims[key] for key in TOKEN_FIELDS}
+	carried["grant"] = claims.get("grant") or secrets.token_urlsafe(32)
 	access = carried | {"aud": claims["resource"], "st": site_tokens["access_token"]}
 	tokens = {
 		"access_token": sealer.seal("access", access, ttl),
@@ -389,6 +435,7 @@ async def revoke(request: Request) -> Response:
 			claims = request.app.state.sealer.open(purpose, value)
 		except InvalidToken:
 			continue
+		await request.app.state.grants.revoke(grant_id(claims))
 		if not await revoke_on_site(request, claims, claims[field], hint):
 			return JSONResponse({"error": "temporarily_unavailable"}, 503, headers=NO_STORE)
 		break

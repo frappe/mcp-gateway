@@ -187,6 +187,8 @@ def footer(consent: Consent) -> str:
 		for label, url in (("Terms", consent.terms_url), ("Privacy", consent.privacy_url))
 		if url
 	)
-	warning = " A program on this computer will receive access." if consent.loopback else ""
+	warning = (
+		" A program on this computer will receive access. Its name is unverified." if consent.loopback else ""
+	)
 	return f"""<div class='fine'>Access goes to <b>{escape(consent.redirect_host)}</b>.{warning}
 <form method='post' action='/authorize'>{token_field(consent)}<button class='link' name='action' value='cancel'>Cancel</button></form>{links}</div>"""

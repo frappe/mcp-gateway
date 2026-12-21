@@ -1,6 +1,7 @@
 import base64
 import binascii
 import json
+import math
 
 import httpx
 from jsonschema import Draft202012Validator
@@ -9,6 +10,7 @@ from starlette.responses import JSONResponse, Response
 
 from mcp_gateway import __version__
 from mcp_gateway.apps import App
+from mcp_gateway.limits import LimitExceeded
 from mcp_gateway.responses import clean, plain_text
 from mcp_gateway.sites import MCP_PATH, InvalidSite, post_to_site
 from mcp_gateway.tools import Tool
@@ -28,6 +30,7 @@ UNSUPPORTED_VERSION = -32022
 CACHE = {"ttlMs": 3600000, "cacheScope": "private"}
 SITE_TOOL_TIMEOUT = 30
 SITE_UNREACHABLE = "Your site could not be reached. Try again in a minute."
+SITE_UNCONFIRMED = "The site did not confirm the result. Check for saved changes before retrying."
 MCP_OFF = (
 	"AI access is turned off on your site. A System Manager can turn it on in System Settings, AI Agents."
 )
@@ -62,10 +65,33 @@ async def handle(request: Request, app: App, claims: dict) -> Response:
 	return JSONResponse(result_envelope(request_id, result, version, app))
 
 
+def checked_json(data: bytes):
+	"""Reject deeply nested data, invalid Unicode and non-finite numbers before forwarding."""
+	value = json.loads(data)
+	check_value(value, 0)
+	return value
+
+
+def check_value(value, depth):
+	if depth > 32:
+		raise ValueError("Too many nested objects")
+	if isinstance(value, dict):
+		for key, item in value.items():
+			key.encode()
+			check_value(item, depth + 1)
+	elif isinstance(value, list):
+		for item in value:
+			check_value(item, depth + 1)
+	elif isinstance(value, str):
+		value.encode()
+	elif isinstance(value, float) and not math.isfinite(value):
+		raise ValueError("Invalid number")
+
+
 def parse_body(body: bytes) -> dict:
 	try:
-		payload = json.loads(body)
-	except ValueError, UnicodeDecodeError:
+		payload = checked_json(body)
+	except ValueError, UnicodeDecodeError, RecursionError:
 		raise McpError(PARSE_ERROR, "Body is not valid JSON") from None
 	if (
 		not isinstance(payload, dict)
@@ -156,7 +182,7 @@ async def call_tool(request: Request, app: App, claims: dict, params: dict) -> d
 	tool = app.tool(name) if isinstance(name, str) else None
 	if not tool:
 		raise McpError(METHOD_NOT_FOUND, f"Unknown tool: {name}", 404)
-	arguments = params.get("arguments") or {}
+	arguments = params.get("arguments", {})
 	if problems := argument_problems(tool, arguments):
 		return error_result(f"Invalid tool arguments: {problems}")
 	site_tool, site_arguments = tool.to_site(arguments)
@@ -172,8 +198,11 @@ async def call_tool(request: Request, app: App, claims: dict, params: dict) -> d
 def argument_problems(tool: Tool, arguments) -> str:
 	if not isinstance(arguments, dict):
 		return "arguments must be an object"
-	errors = sorted(Draft202012Validator(tool.input_schema()).iter_errors(arguments), key=str)
-	return "; ".join(f"{'.'.join(map(str, error.path)) or 'arguments'}: {error.message}" for error in errors)
+	error = next(Draft202012Validator(tool.input_schema()).iter_errors(arguments), None)
+	if not error:
+		return ""
+	field = ".".join(map(str, error.path)) or "arguments"
+	return f"{field[:128]} does not match the tool schema ({error.validator})"
 
 
 async def forward(request: Request, claims: dict, site_tool: str, arguments: dict) -> dict:
@@ -196,37 +225,56 @@ async def forward(request: Request, claims: dict, site_tool: str, arguments: dic
 			headers=headers,
 			timeout=SITE_TOOL_TIMEOUT,
 		)
-	except InvalidSite, httpx.HTTPError:
+	except LimitExceeded:
+		return error_result(
+			"Site response exceeded the limit. Request fewer fields or rows. Check writes before retrying."
+		)
+	except InvalidSite, httpx.ConnectError, httpx.ConnectTimeout:
 		return error_result(SITE_UNREACHABLE)
+	except httpx.HTTPError:
+		return error_result(SITE_UNCONFIRMED)
 	if response.status_code == 401:
 		raise SiteRejectedToken
 	return site_result(response)
 
 
+def site_error(body: dict) -> str:
+	"""The site's own message, as plain text, so the AI app can correct its call."""
+	error = body.get("error") or {}
+	result = body.get("result") or {}
+	content = result.get("content") if isinstance(result, dict) else None
+	message = error.get("message") if isinstance(error, dict) else None
+	if isinstance(content, list) and content and isinstance(content[0], dict):
+		message = content[0].get("text")
+	return plain_text(str(message)) if message else "The site refused this request."
+
+
 def site_result(response: httpx.Response) -> dict:
+	"""Frappe answers some errors with a non-2xx status and a JSON-RPC body, so read the body first."""
 	try:
-		body = response.json()
-	except ValueError:
-		return error_result(MCP_OFF if response.status_code == 404 else SITE_UNREACHABLE)
-	if not isinstance(body, dict):
-		return error_result(SITE_UNREACHABLE)
-	if isinstance(body.get("error"), dict):
-		return error_result(plain_text(str(body["error"].get("message") or "The site refused this request.")))
+		body = checked_json(response.content)
+	except ValueError, RecursionError:
+		body = None
+	if not isinstance(body, dict) or body.get("jsonrpc") != "2.0":
+		return error_result(MCP_OFF if response.status_code == 404 else SITE_UNCONFIRMED)
 	result = body.get("result")
-	if not isinstance(result, dict):
-		return error_result(SITE_UNREACHABLE)
-	if result.get("isError"):
-		return error_result(plain_text(text_of(result)) or "The site refused this request.")
-	return success_result(clean(result.get("structuredContent") or {}))
-
-
-def text_of(result: dict) -> str:
-	content = result.get("content") if isinstance(result.get("content"), list) else []
-	return " ".join(str(item.get("text", "")) for item in content if isinstance(item, dict))
+	if "error" in body or (isinstance(result, dict) and result.get("isError")):
+		return error_result(site_error(body))
+	if not response.is_success or body.get("id") != 1 or not isinstance(result, dict):
+		return error_result(SITE_UNCONFIRMED)
+	structured = result.get("structuredContent")
+	if not isinstance(structured, dict):
+		return error_result("The site did not confirm the result. Check your site before retrying.")
+	try:
+		return success_result(clean(structured))
+	except RecursionError, ValueError:
+		return error_result("Invalid site result. Check your site before retrying.")
 
 
 def success_result(structured: dict) -> dict:
-	text = json.dumps(structured, default=str)
+	text = json.dumps(structured, ensure_ascii=False, default=str, allow_nan=False)
+	if len(text.encode()) > 2 * 1024 * 1024:
+		return error_result("Result too large. Request fewer fields or rows. Check writes before retrying.")
 	return {"content": [{"type": "text", "text": text}], "structuredContent": structured, "isError": False}
 
 

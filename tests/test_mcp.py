@@ -6,7 +6,7 @@ from starlette.testclient import TestClient
 
 from mcp_gateway.app import create_app
 from mcp_gateway.config import Settings
-from mcp_gateway.mcp import LATEST_VERSION, MCP_OFF, SITE_UNREACHABLE
+from mcp_gateway.mcp import LATEST_VERSION, MCP_OFF, SITE_UNCONFIRMED, SITE_UNREACHABLE
 from mcp_gateway.sites import MCP_PATH
 
 ISSUER = "https://gateway.example.com"
@@ -243,3 +243,33 @@ def test_profile_is_the_signed_in_user_on_this_site(client, site):
 def test_profile_never_answers_for_a_guest(client, site):
 	site.reply = lambda body: httpx.Response(200, json=ok({"result": "Guest"}))
 	assert call(client, "get_profile", {})["isError"] is True
+
+
+def test_tool_calls_never_touch_the_revocation_store(site):
+	client = make_client(site)
+
+	class Unavailable:
+		async def valid(self, grant):
+			raise AssertionError("tool calls must not query the revocation store")
+
+	client.app.state.grants = Unavailable()
+	assert not call(client, "count_records", {"doctype": "CRM Deal"})["isError"]
+
+
+@pytest.mark.parametrize(
+	("status", "message"),
+	[(403, "Your roles do not allow MCP access"), (404, "Unknown MCP tool: convert_lead_to_deal")],
+)
+def test_a_sites_error_status_keeps_its_message(client, site, status, message):
+	error = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32603, "message": message}}
+	site.reply = lambda body: httpx.Response(status, json=error)
+	assert call(client, "count_records", {"doctype": "CRM Deal"})["content"][0]["text"] == message
+
+
+def test_a_timeout_after_sending_is_not_called_unreachable(client, site):
+	def slow(body):
+		raise httpx.ReadTimeout("slow")
+
+	site.reply = slow
+	text = call(client, "count_records", {"doctype": "CRM Deal"})["content"][0]["text"]
+	assert text == SITE_UNCONFIRMED
