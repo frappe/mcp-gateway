@@ -127,7 +127,7 @@ async def mcp(request: Request) -> Response:
 	if request.method == "GET":
 		return Response(status_code=405, headers={"Allow": "POST"})
 	try:
-		claims = await access_claims(request, app)
+		claims = access_claims(request, app)
 		if not request.app.state.rates.allowed(grant_id(claims), "mcp"):
 			return rate_limited()
 		return await handle(request, app, claims)
@@ -150,15 +150,14 @@ def trusted_origin(request: Request, app: App) -> bool:
 	return origin in {"https://chatgpt.com", "https://claude.ai"}
 
 
-async def access_claims(request: Request, app: App) -> dict:
-	"""The access token's claims, if it is ours, current, and made for this app's endpoint."""
+def access_claims(request: Request, app: App) -> dict:
+	"""The access token's claims, if it is ours, current, and made for this app's endpoint. Disconnects are
+	checked at refresh, not here: the site rejects a revoked token on every call."""
 	scheme, _, token = request.headers.get("authorization", "").partition(" ")
 	if scheme.lower() != "bearer" or not token:
 		raise InvalidToken
 	claims = request.app.state.sealer.open("access", token.strip())
 	if claims.get("app") != app.slug or claims.get("aud") != resource_url(request.app.state.settings, app):
-		raise InvalidToken
-	if not await request.app.state.grants.valid(grant_id(claims)):
 		raise InvalidToken
 	return claims
 
