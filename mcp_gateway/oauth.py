@@ -23,6 +23,7 @@ from mcp_gateway.sites import (
 	normalize_site,
 	post_to_site,
 	site_url,
+	typed_host,
 )
 from mcp_gateway.tokens import InvalidToken
 
@@ -46,6 +47,7 @@ CODE_FIELDS = (
 TOKEN_FIELDS = ("client_id", "scope", "resource", "app", "site")
 EXPIRED = "This page expired. Start again from your AI app."
 NOT_SET_UP = "Frappe Cloud sign in is not set up on this gateway yet."
+SITE_NOT_FOUND = "We couldn't find that site. Check the address and try again."
 
 
 class OAuthError(Exception):
@@ -166,7 +168,7 @@ def show_consent(request: Request, client: Client, app: App, scope: str) -> Resp
 	return response
 
 
-def render_consent(request: Request, claims: dict, token: str) -> Response:
+def render_consent(request: Request, claims: dict, token: str, site: str = "", error: str = "") -> Response:
 	settings = request.app.state.settings
 	if not settings.central_ready:
 		return error_page(NOT_SET_UP, 503, APPS[claims["app"]])
@@ -179,6 +181,8 @@ def render_consent(request: Request, claims: dict, token: str) -> Response:
 		loopback=is_loopback(redirect_uri),
 		terms_url=settings.terms_url,
 		privacy_url=settings.privacy_url,
+		site=site,
+		error=error,
 	)
 	return consent_page(consent)
 
@@ -193,7 +197,18 @@ async def approve(request: Request) -> Response:
 		return error_page(EXPIRED)
 	if form.get("action") == "frappe_cloud" and request.app.state.settings.central_ready:
 		return to_frappe_cloud(request, claims)
+	if form.get("action") == "site":
+		return await to_typed_site(request, claims, str(form["consent"]), str(form.get("site", ""))[:500])
 	return redirect_error(request, claims["redirect_uri"], "access_denied", claims["state"])
+
+
+async def to_typed_site(request: Request, claims: dict, consent: str, address: str) -> Response:
+	"""Straight to the sign in of the site the person typed, for sites their Frappe Cloud account does not list."""
+	try:
+		host = await checked_site(request, typed_host(address))
+	except InvalidSite:
+		return render_consent(request, claims, consent, address, SITE_NOT_FOUND)
+	return start_site_sign_in(request, claims, host)
 
 
 async def checked_site(request: Request, address: str) -> str:
