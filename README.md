@@ -71,7 +71,7 @@ On its own host an app also serves at the root, so the plugin's MCP URL is `http
 ## Sign in
 
 1. ChatGPT or Claude registers (stateless) or sends a metadata document URL, then opens `/authorize`.
-2. The person clicks Continue with Frappe Cloud, signs in there and picks their site, and comes back to `/connect/return`.
+2. The person clicks Continue with Frappe Cloud, signs in there and picks their site, and comes back to `/connect/return`. Or they enter their site address, for a site their Frappe Cloud account does not list, and go straight to step 3.
 3. The gateway sends them to the site's own OAuth with the site's `mcp-gateway` client and its own PKCE pair, keeping the request in an encrypted cookie.
 4. `/site/callback` checks the state against the cookie and hands the AI app a sealed code.
 5. `/token` checks the AI app's PKCE verifier, swaps the site code at the site, and returns the site's tokens locked inside the gateway's own.
