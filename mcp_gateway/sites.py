@@ -33,6 +33,11 @@ def normalize_site(value: str) -> str:
 	return value
 
 
+def typed_host(value: str) -> str:
+	"""The host in what a person typed or pasted, such as the link of a page on their site."""
+	return re.split(r"[/?#]", re.sub(r"^https?://", "", value.strip(), flags=re.I))[0]
+
+
 async def resolve_host(host: str) -> list[str]:
 	try:
 		async with asyncio.timeout(5):
