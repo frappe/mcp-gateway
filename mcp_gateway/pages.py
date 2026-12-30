@@ -27,10 +27,23 @@ body{margin:0;background:var(--surface-base);color:var(--ink-gray-8);font:14px/1
 .app{margin-inline-start:-6px;box-shadow:0 0 0 3px var(--surface-base)}
 h1{font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;text-wrap:balance;color:var(--ink-gray-9);margin:24px 0 6px}
 .lead{color:var(--ink-gray-6);text-wrap:pretty;margin:0}
-.link:focus-visible,.solid:focus-visible{outline:2px solid var(--outline-gray-4);outline-offset:1px}
+.link:focus-visible,.solid:focus-visible,.subtle:focus-visible,.site summary:focus-visible{outline:2px solid var(--outline-gray-4);outline-offset:1px}
 .solid{--c:var(--ink-base);width:100%;height:36px;margin-top:24px;border:0;border-radius:8px;background:var(--surface-gray-10);color:var(--ink-base);font:inherit;font-weight:500;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;transition:background-color .15s,scale .1s}
 .solid:active{scale:.96}
 .solid:disabled{cursor:default}
+.site{margin-top:16px}
+.site summary{width:fit-content;margin:0 auto;color:var(--ink-gray-6);list-style:none;cursor:pointer;border-radius:4px;transition:color .15s}
+.site summary::-webkit-details-marker{display:none}
+.site[open] summary{display:none}
+.site label{display:block;margin-bottom:6px;font-size:13px;color:var(--ink-gray-6)}
+.row{display:flex;gap:8px}
+.row input{flex:1;min-width:0;height:36px;padding:0 10px;border:1px solid var(--outline-gray-3);border-radius:8px;background:var(--surface-base);color:var(--ink-gray-8);font:inherit;transition:border-color .15s}
+.row input::placeholder{color:var(--ink-gray-4)}
+.row input:focus{outline:0;border-color:var(--outline-gray-4);box-shadow:0 0 0 2px var(--surface-gray-3)}
+.subtle{--c:var(--ink-gray-8);height:36px;padding:0 14px;border:0;border-radius:8px;background:var(--surface-gray-2);color:var(--ink-gray-8);font:inherit;font-weight:500;cursor:pointer;display:flex;align-items:center;gap:8px;transition:background-color .15s,scale .1s}
+.subtle:active{scale:.96}
+.subtle:disabled{cursor:default}
+.error{margin:6px 0 0;font-size:13px;color:var(--ink-red-4)}
 .access{color:var(--ink-gray-6);text-wrap:pretty;margin:32px 0 0}
 .fine{font-size:12px;color:var(--ink-gray-5);margin:32px 0 0}
 .fine b{font-weight:500;color:var(--ink-gray-6)}
@@ -45,7 +58,7 @@ h1{font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;text-wr
 .progress::before{content:'';position:absolute;inset:0;width:40%;border-radius:2px;background:var(--ink-gray-8)}
 .connecting .progress{opacity:1}
 .busy .label{background:linear-gradient(90deg,var(--c) 35%,color-mix(in oklch,var(--c) 35%,transparent) 50%,var(--c) 65%) 0 0/200% 100%;-webkit-background-clip:text;background-clip:text;color:transparent}
-@media (hover:hover){.solid:hover{background:var(--surface-gray-9)}.link:hover,.fine a:hover{color:var(--ink-gray-9)}}
+@media (hover:hover){.solid:hover{background:var(--surface-gray-9)}.subtle:hover{background:var(--surface-gray-3)}.site summary:hover{color:var(--ink-gray-9)}.link:hover,.fine a:hover{color:var(--ink-gray-9)}}
 @media (prefers-reduced-motion:no-preference){
 .client{animation:from-left .7s cubic-bezier(.2,1.3,.4,1) both}
 .app{animation:from-right .7s cubic-bezier(.2,1.3,.4,1) .05s both}
@@ -53,7 +66,8 @@ h1{font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;text-wr
 .connecting .marks::after{animation:ring 1.4s ease-out infinite}
 .rise{animation:rise .5s cubic-bezier(.2,.8,.2,1) .2s both}
 .connecting .progress::before{animation:slide 1.1s cubic-bezier(.4,0,.2,1) infinite}
-.busy .label{animation:shimmer 1.2s linear infinite}}
+.busy .label{animation:shimmer 1.2s linear infinite}
+.site[open] form{animation:rise .2s ease-out both}}
 @keyframes from-left{from{opacity:0;translate:-14px 0}}
 @keyframes from-right{from{opacity:0;translate:14px 0}}
 @keyframes ring{from{opacity:.8;scale:1}to{opacity:0;scale:4}}
@@ -64,6 +78,8 @@ h1{font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-0.01em;text-wr
 """
 SCRIPT = """
 const page=document.querySelector('.page');
+const site=document.querySelector('.site');
+if(site)site.addEventListener('toggle',()=>{if(site.open)site.querySelector('#site').focus();});
 document.querySelectorAll('form').forEach(form=>form.addEventListener('submit',e=>{const b=e.submitter;if(b&&b.value!=='cancel'){b.classList.add('busy');page.classList.add('connecting');const l=b.querySelector('.label');if(l)l.textContent='Connecting';}setTimeout(()=>document.querySelectorAll('button').forEach(x=>x.disabled=true),0);}));
 if(matchMedia('(hover:hover) and (prefers-reduced-motion:no-preference)').matches){let f=0;addEventListener('pointermove',e=>{if(f)return;f=requestAnimationFrame(()=>{f=0;page.style.setProperty('--x',e.pageX+'px');page.style.setProperty('--y',e.pageY+'px');page.classList.add('lit');});});document.documentElement.addEventListener('pointerleave',()=>page.classList.remove('lit'));}
 """
@@ -129,6 +145,8 @@ class Consent:
 	loopback: bool
 	terms_url: str | None = None
 	privacy_url: str | None = None
+	site: str = ""
+	error: str = ""
 
 
 def page(title: str, body: str, status: int = 200, app: App | None = None) -> HTMLResponse:
@@ -160,16 +178,17 @@ def error_page(message: str, status: int = 400, app: App | None = None) -> HTMLR
 
 
 def consent_page(consent: Consent) -> HTMLResponse:
-	"""Asks the person to allow the AI app, then sends them to Frappe Cloud to pick their site."""
+	"""Asks the person to allow the AI app, then sends them to Frappe Cloud to pick their site, or to the site they type."""
 	app, client = escape(consent.app.name), escape(consent.client_name)
 	lead = f"Sign in to Frappe Cloud and pick your {app} site."
 	body = f"""{marks(consent)}<div class='rise'>
 <h1>{client} wants access to {app}</h1>
 <p class='lead'>{lead}</p>
 {sign_in(consent)}
+{site_form(consent)}
 <p class='access'>{escape(consent.app.access.format(client=consent.client_name))}</p>
 {footer(consent)}</div>"""
-	return page(f"Connect {consent.client_name}", body, app=consent.app)
+	return page(f"Connect {consent.client_name}", body, 400 if consent.error else 200, consent.app)
 
 
 def marks(consent: Consent) -> str:
@@ -185,6 +204,18 @@ def token_field(consent: Consent) -> str:
 def sign_in(consent: Consent) -> str:
 	return f"""<form method='post' action='/authorize'>{token_field(consent)}
 <button class='solid' name='action' value='frappe_cloud'><span class='spin'></span><span class='label'>Continue with Frappe Cloud</span></button></form>"""
+
+
+def site_form(consent: Consent) -> str:
+	error = (
+		f"<p class='error' id='site-error' role='alert'>{escape(consent.error)}</p>" if consent.error else ""
+	)
+	invalid = " aria-invalid='true' aria-describedby='site-error' autofocus" if consent.error else ""
+	return f"""<details class='site'{" open" if consent.error else ""}><summary>Enter your site address</summary>
+<form method='post' action='/authorize'>{token_field(consent)}
+<label for='site'>Site address</label>
+<div class='row'><input id='site' name='site' value='{escape(consent.site)}' placeholder='yourcompany.frappe.cloud' required maxlength='500' inputmode='url' autocomplete='off' autocapitalize='none' spellcheck='false'{invalid}>
+<button class='subtle' name='action' value='site'><span class='spin'></span><span class='label'>Connect</span></button></div>{error}</form></details>"""
 
 
 def footer(consent: Consent) -> str:
