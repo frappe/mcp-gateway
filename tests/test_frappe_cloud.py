@@ -47,10 +47,11 @@ def to_frappe_cloud(client):
 	return client.post("/authorize", data={"consent": consent_token(page), "action": "frappe_cloud"})
 
 
-def test_frappe_cloud_is_the_only_way_to_sign_in(client):
+def test_consent_offers_frappe_cloud_and_a_site_address(client):
 	page = client.get("/authorize", params=authorize_params(registered(client)))
 	assert "value='frappe_cloud'" in page.text
-	assert "name='site'" not in page.text
+	assert "name='site'" in page.text
+	assert "<details class='site'>" in page.text
 
 
 def test_consent_needs_frappe_cloud_set_up():
